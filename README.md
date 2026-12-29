@@ -79,7 +79,7 @@
 ## 快速上手教學（5 步驟）
 
 ### 步驟 1：安裝 APK 與 6 碼配對
-1. 前往 **[GitHub Releases](https://github.com/JCWEN-9955/Anti-Remote/releases/latest)** 下載並安裝 `Anti-Remote-v1.0.0-debug.apk`（支援 Android 6.0+）。
+1. 前往 **[GitHub Releases](https://github.com/JCWEN-9955/Anti-Remote/releases/latest)** 下載並安裝最新版的 Anti-Remote APK（支援 Android 6.0+）。
 2. 開啟 App 後點擊右上角 **設定（齒輪）→ 連線與裝置 → 連線 IP、巨集與進階設定**。
 3. 輸入電視盒子或 Android / Google TV 的區域網路 IP（確認手機與電視在同一個 Wi-Fi），點擊連線並輸入電視畫面顯示的 **6 碼十六進位配對碼**（埠號 `6467`）。
 
@@ -134,6 +134,37 @@ cd Anti-Remote
   --tests "com.monuk7735.nope.remote.PanasonicProtocolTest" \
   --tests "com.monuk7735.nope.remote.IntegratedRemotePrefsTest"
 ```
+
+### Release 簽名與鑰匙保管
+
+1. 使用 `keytool` 在 **repo 目錄外** 產生正式版 Release Keystore（建議 PKCS12、RSA 4096-bit、有效期限 25 年以上）：
+
+```bash
+keytool -genkeypair -v \
+  -storetype PKCS12 \
+  -keystore ../anti-remote-release.jks \
+  -alias anti-remote \
+  -keyalg RSA \
+  -keysize 4096 \
+  -validity 10000
+```
+
+2. 複製範本檔並填入路徑、別名與密碼（Windows 路徑請使用正斜線 `/`）：
+
+```bash
+cp keystore.properties.example keystore.properties
+```
+
+3. 建置已簽名的 Release APK 並驗證簽章（未設定 `keystore.properties` 時不會自動退回 debug 簽章）：
+
+```bash
+./gradlew :app:assembleRelease
+# 產出路徑：app/build/outputs/apk/release/app-release.apk
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+> [!WARNING]
+> **鑰匙保管提醒**：請妥善保存 `.jks` 鑰匙檔與密碼，並做好 **異地備份**。一旦遺失正式簽名金鑰，將無法為已安裝的使用者發佈覆蓋更新；`.jks`、`.keystore` 與 `keystore.properties` 已加入 `.gitignore`，**切勿 commit 進 Git 或貼到對話中**。
 
 ---
 

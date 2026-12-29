@@ -79,7 +79,7 @@
 ## Quick Start Guide (5 Steps)
 
 ### Step 1: Install the APK & Pair via 6-Digit PIN
-1. Download and install `Anti-Remote-v1.0.0-debug.apk` from **[GitHub Releases](https://github.com/JCWEN-9955/Anti-Remote/releases/latest)** (Android 6.0+).
+1. Download and install the latest Anti-Remote APK from **[GitHub Releases](https://github.com/JCWEN-9955/Anti-Remote/releases/latest)** (Android 6.0+).
 2. Open **Settings (gear icon) → Connection & Devices → IP, Macros & Advanced**.
 3. Enter the LAN IP of your TV Box or Android / Google TV (same Wi-Fi network) and enter the **6-digit hex PIN** displayed on your TV (port `6467`).
 
@@ -134,6 +134,37 @@ Run formatting & unit tests:
   --tests "com.monuk7735.nope.remote.PanasonicProtocolTest" \
   --tests "com.monuk7735.nope.remote.IntegratedRemotePrefsTest"
 ```
+
+### Release Signing & Key Custody
+
+1. Generate a release keystore **outside** the repository using `keytool` (PKCS12, RSA 4096-bit, validity >= 25 years):
+
+```bash
+keytool -genkeypair -v \
+  -storetype PKCS12 \
+  -keystore ../anti-remote-release.jks \
+  -alias anti-remote \
+  -keyalg RSA \
+  -keysize 4096 \
+  -validity 10000
+```
+
+2. Copy the template and fill in your keystore path, alias, and passwords (use forward slashes `/` in `storeFile` on Windows):
+
+```bash
+cp keystore.properties.example keystore.properties
+```
+
+3. Build the signed release APK and verify its signature (without `keystore.properties`, release builds never silently fall back to the debug key):
+
+```bash
+./gradlew :app:assembleRelease
+# Output: app/build/outputs/apk/release/app-release.apk
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+> [!WARNING]
+> **Key Custody Warning**: Store your `.jks` keystore file and passwords securely with an **off-site backup**. If you lose your release key, you cannot ship in-place updates to existing users. `.jks`, `.keystore`, and `keystore.properties` are gitignored — **never commit them to Git or share them in chat**.
 
 ---
 

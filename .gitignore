@@ -43,6 +43,7 @@ captures/
 *.p12
 *.key
 *.pfx
+keystore.properties
 
 # Google Services (e.g. APIs or Firebase)
 google-services.json

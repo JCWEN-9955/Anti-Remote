@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.monuk7735.nope.remote.androidtv.proto.remote.Remotemessage
+import com.monuk7735.nope.remote.ui.components.PlayPauseIcon
 import java.util.UUID
 import kotlinx.parcelize.Parcelize
 
@@ -118,7 +119,8 @@ data class AndroidTvButtonDBModel(
             "KEYCODE_VOLUME_MUTE" -> Icons.AutoMirrored.Outlined.VolumeOff
             "KEYCODE_CHANNEL_UP" -> Icons.Outlined.ArrowCircleUp
             "KEYCODE_CHANNEL_DOWN" -> Icons.Outlined.ArrowCircleDown
-            "KEYCODE_MEDIA_PLAY_PAUSE", "KEYCODE_MEDIA_PLAY" -> Icons.Outlined.PlayArrow
+            "KEYCODE_MEDIA_PLAY_PAUSE" -> PlayPauseIcon
+            "KEYCODE_MEDIA_PLAY" -> Icons.Outlined.PlayArrow
             "KEYCODE_MEDIA_PAUSE" -> Icons.Outlined.Pause
             "KEYCODE_MEDIA_STOP" -> Icons.Outlined.Stop
             "KEYCODE_MEDIA_REWIND" -> Icons.Outlined.FastRewind

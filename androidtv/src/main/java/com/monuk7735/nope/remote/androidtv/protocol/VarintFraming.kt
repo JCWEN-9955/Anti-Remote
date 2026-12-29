@@ -1,66 +1,69 @@
 package com.monuk7735.nope.remote.androidtv.protocol
 
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
+/** Length-prefixed (protobuf varint) framing used by both the pairing and the remote channel. */
 object VarintFraming {
 
+    /**
+     * Upper bound for a single incoming frame. Real messages are well below 64 KiB; the length
+     * prefix is attacker-controlled, so it must never be used to size an allocation unchecked.
+     */
+    const val MAX_FRAME_BYTES = 1 shl 20
+
+    private const val MAX_VARINT_BYTES = 5
+
     fun writeVarint(value: Int, outputStream: OutputStream) {
-        var v = value
-        while (true) {
-            if ((v and 0x7F.inv()) == 0) {
-                outputStream.write(v)
-                return
-            } else {
-                outputStream.write((v and 0x7F) or 0x80)
-                v = v ushr 7
-            }
+        var remaining = value
+        while (remaining and 0x7F.inv() != 0) {
+            outputStream.write((remaining and 0x7F) or 0x80)
+            remaining = remaining ushr 7
         }
+        outputStream.write(remaining)
     }
 
     fun readVarint(inputStream: InputStream): Int {
         var result = 0
-        var shift = 0
-        while (true) {
-            val b = inputStream.read()
-            if (b < 0) {
-                throw EOFException("End of stream reached while reading varint")
-            }
-            result = result or ((b and 0x7F) shl shift)
-            if ((b and 0x80) == 0) {
-                return result
-            }
-            shift += 7
-            if (shift >= 35) {
-                throw IllegalArgumentException("Malformed varint: exceeds 5 bytes")
-            }
+        for (index in 0 until MAX_VARINT_BYTES) {
+            val byte = inputStream.read()
+            if (byte < 0) throw EOFException("End of stream reached while reading varint")
+            result = result or ((byte and 0x7F) shl (7 * index))
+            if (byte and 0x80 == 0) return result
         }
+        throw IllegalArgumentException("Malformed varint: exceeds $MAX_VARINT_BYTES bytes")
     }
 
+    /** Writes header and payload in a single call so they share one TLS record. */
     fun sendFramedMessage(payload: ByteArray, outputStream: OutputStream) {
+        val frame = ByteArrayOutputStream(payload.size + MAX_VARINT_BYTES)
+        writeVarint(payload.size, frame)
+        frame.write(payload)
         synchronized(outputStream) {
-            writeVarint(payload.size, outputStream)
-            outputStream.write(payload)
+            frame.writeTo(outputStream)
             outputStream.flush()
         }
     }
 
-    fun readFramedMessage(inputStream: InputStream): ByteArray {
+    fun readFramedMessage(
+        inputStream: InputStream,
+        maxFrameBytes: Int = MAX_FRAME_BYTES,
+    ): ByteArray {
         val length = readVarint(inputStream)
-        if (length < 0) {
-            throw EOFException("Invalid payload length: $length")
+        if (length < 0 || length > maxFrameBytes) {
+            throw IOException("Refusing frame of $length bytes (limit $maxFrameBytes)")
         }
         val buffer = ByteArray(length)
-        var totalRead = 0
-        while (totalRead < length) {
-            val read = inputStream.read(buffer, totalRead, length - totalRead)
+        var offset = 0
+        while (offset < length) {
+            val read = inputStream.read(buffer, offset, length - offset)
             if (read < 0) {
-                throw EOFException(
-                    "End of stream before reading full payload of $length bytes",
-                )
+                throw EOFException("End of stream before reading full payload of $length bytes")
             }
-            totalRead += read
+            offset += read
         }
         return buffer
     }

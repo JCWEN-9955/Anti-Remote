@@ -17,13 +17,15 @@ data class MacroDataDBModel(
     val name: String,
     val macroUnits: List<MacroTransmit>,
 ) : Parcelable {
+    /** Sends all steps in order. Returns when the last one had time to take effect. */
     suspend fun execute(irController: IRController?, vibrator: Vibrator? = null) {
-        macroUnits.forEach {
-            irController?.transmit(
-                it.irPattern,
-                vibrator,
-            )
-            delay(500)
+        for (step in macroUnits) {
+            irController?.transmit(step.irPattern, vibrator)
+            delay(STEP_DELAY_MS)
         }
+    }
+
+    private companion object {
+        const val STEP_DELAY_MS = 500L
     }
 }

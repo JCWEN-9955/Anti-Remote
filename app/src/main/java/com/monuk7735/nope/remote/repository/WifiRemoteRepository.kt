@@ -1,30 +1,29 @@
 package com.monuk7735.nope.remote.repository
 
-import androidx.lifecycle.LiveData
 import com.monuk7735.nope.remote.database.WifiRemoteDao
 import com.monuk7735.nope.remote.models.database.SavedTvDeviceDBModel
 import kotlinx.coroutines.flow.Flow
 
 class WifiRemoteRepository(private val wifiRemoteDao: WifiRemoteDao) {
 
-    val allWifiRemotes: LiveData<List<SavedTvDeviceDBModel>> =
-        wifiRemoteDao.getAllWifiRemotes()
+    /** Created on first use, because it is not needed to save a device. */
+    val allWifiRemotes: Flow<List<SavedTvDeviceDBModel>> by lazy {
+        wifiRemoteDao.getAllWifiRemotesFlow()
+    }
 
     fun getWifiRemoteByHostFlow(host: String): Flow<SavedTvDeviceDBModel?> =
         wifiRemoteDao.getWifiRemoteByHostFlow(host)
 
-    suspend fun updateWifiRemote(tv: SavedTvDeviceDBModel) {
-        wifiRemoteDao.updateWifiRemote(tv)
-    }
-
+    /** Keeps the layout and the date of a device that is already known. */
     suspend fun saveWifiRemote(name: String, host: String, port: Int = 6466): Long {
         val existing = wifiRemoteDao.getWifiRemoteByHost(host)
-        val tv = if (existing != null) {
-            existing.copy(name = name, port = port)
-        } else {
-            SavedTvDeviceDBModel(name = name, host = host, port = port)
-        }
+        val tv = existing?.copy(name = name, port = port)
+            ?: SavedTvDeviceDBModel(name = name, host = host, port = port)
         return wifiRemoteDao.insertOrUpdate(tv)
+    }
+
+    suspend fun saveLayout(tv: SavedTvDeviceDBModel) {
+        wifiRemoteDao.insertOrUpdate(tv)
     }
 
     suspend fun deleteWifiRemote(tv: SavedTvDeviceDBModel) {

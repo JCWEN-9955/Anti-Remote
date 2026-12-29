@@ -101,32 +101,25 @@ abstract class RemoteDatabase : RoomDatabase() {
             }
         }
 
-        fun getDatabase(context: Context): RemoteDatabase {
-            val tempInstance = instance
-            if (tempInstance != null) {
-                return tempInstance
-            }
-
-            synchronized(this) {
-                val newInstance = Room.databaseBuilder(
-                    context.applicationContext,
-                    RemoteDatabase::class.java,
-                    "remotes",
+        fun getDatabase(context: Context): RemoteDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(
+                context.applicationContext,
+                RemoteDatabase::class.java,
+                "remotes",
+            )
+                .addMigrations(
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
-                    .addMigrations(
-                        MIGRATION_2_3,
-                        MIGRATION_3_4,
-                        MIGRATION_4_5,
-                        MIGRATION_5_6,
-                        MIGRATION_6_7,
-                        MIGRATION_7_8,
-                    )
-                    .fallbackToDestructiveMigration(false)
-                    .build()
-
-                instance = newInstance
-                return newInstance
-            }
+                // Version 1 was never released with a migration. Any other gap should fail loudly
+                // instead of silently deleting the user's remotes.
+                .fallbackToDestructiveMigrationFrom(false, 1)
+                .build()
+                .also { instance = it }
         }
     }
 }

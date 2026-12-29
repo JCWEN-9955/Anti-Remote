@@ -5,48 +5,33 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.monuk7735.nope.remote.composables.AndroidTvRemoteScreen
-import com.monuk7735.nope.remote.ui.theme.NopeRemoteTheme
-import com.monuk7735.nope.remote.ui.theme.rememberThemeSettings
+import androidx.activity.viewModels
+import com.monuk7735.nope.remote.ui.library.AndroidTvScreen
+import com.monuk7735.nope.remote.ui.theme.AntiRemoteTheme
+import com.monuk7735.nope.remote.viewmodels.AndroidTvViewModel
 
+/** A Wi-Fi TV from the library. Expects [AndroidTvViewModel.EXTRA_HOST]. */
 class AndroidTvRemoteActivity : ComponentActivity() {
-
-    private var volumeKeyHandler: ((KeyEvent) -> Boolean)? = null
+    private val viewModel: AndroidTvViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-
-        val host = intent.getStringExtra("host") ?: run {
+        if (viewModel.host.isEmpty()) {
             finish()
             return
         }
-        val name = intent.getStringExtra("name") ?: "Android TV"
-
-        setContent {
-            val themeSettings = rememberThemeSettings()
-            NopeRemoteTheme(
-                useDarkTheme = themeSettings.useDarkTheme,
-                useDynamicColors = themeSettings.useDynamicColors,
-            ) {
-                AndroidTvRemoteScreen(
-                    host = host,
-                    deviceName = name,
-                    onBack = { finish() },
-                    onRegisterVolumeHandler = { volumeKeyHandler = it },
-                )
-            }
-        }
+        setContent { AntiRemoteTheme { AndroidTvScreen(viewModel, onClose = ::finish) } }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
-            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-        ) {
-            if (volumeKeyHandler?.invoke(event) == true) {
-                return true
-            }
-        }
-        return super.dispatchKeyEvent(event)
+    override fun onStart() {
+        super.onStart()
+        viewModel.onStart()
     }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        (event.isVolumeKey && viewModel.onVolumeKey(event)) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        (event.isVolumeKey && viewModel.onVolumeKey(event)) || super.onKeyUp(keyCode, event)
 }

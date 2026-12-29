@@ -1,8 +1,10 @@
 package com.monuk7735.nope.remote.service
 
+import java.io.IOException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+/** IREXT publishes its database under a new, dated name each time. This finds the latest one. */
 object RepoUrlResolver {
 
     private const val GITHUB_API_IREXT_DB_URL =
@@ -17,54 +19,28 @@ object RepoUrlResolver {
     fun resolveLatestIrextDbUrl(
         client: OkHttpClient,
         fallbackUrl: String = RepoDownloadManager.RepositoryInfo.IREXT.url,
-    ): String {
-        resolveFromGitHubApi(client)?.let { return it }
-        resolveFromHtmlPage(client)?.let { return it }
-        return fallbackUrl
-    }
+    ): String = resolveFrom(client, GITHUB_API_IREXT_DB_URL, "application/vnd.github.v3+json")
+        ?: resolveFrom(client, GITHUB_TREE_IREXT_DB_URL, "text/html")
+        ?: fallbackUrl
 
     internal fun parseDatabaseNames(text: String): List<String> = SQLITE_DB_REGEX.findAll(text)
         .map { it.value }
         .distinct()
-        .toList()
         .sortedDescending()
+        .toList()
 
-    private fun resolveFromGitHubApi(client: OkHttpClient): String? {
-        return try {
-            val request = Request.Builder()
-                .url(GITHUB_API_IREXT_DB_URL)
-                .header("User-Agent", "Mozilla/5.0 (Android) NopeRemote/1.0")
-                .header("Accept", "application/vnd.github.v3+json")
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
-                val candidates = parseDatabaseNames(body)
-                val best = candidates.firstOrNull() ?: return null
-                RAW_IREXT_DB_BASE_URL + best
-            }
-        } catch (_: Exception) {
-            null
+    private fun resolveFrom(client: OkHttpClient, url: String, accept: String): String? = try {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", RepoDownloadService.USER_AGENT)
+            .header("Accept", accept)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            parseDatabaseNames(response.body.string()).firstOrNull()
+                ?.let { RAW_IREXT_DB_BASE_URL + it }
         }
-    }
-
-    private fun resolveFromHtmlPage(client: OkHttpClient): String? {
-        return try {
-            val request = Request.Builder()
-                .url(GITHUB_TREE_IREXT_DB_URL)
-                .header("User-Agent", "Mozilla/5.0 (Android) NopeRemote/1.0")
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
-                val candidates = parseDatabaseNames(body)
-                val best = candidates.firstOrNull() ?: return null
-                RAW_IREXT_DB_BASE_URL + best
-            }
-        } catch (_: Exception) {
-            null
-        }
+    } catch (_: IOException) {
+        null
     }
 }

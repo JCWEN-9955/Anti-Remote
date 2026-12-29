@@ -1,13 +1,10 @@
 package com.monuk7735.nope.remote.infrared
 
-import android.content.Context
-import android.hardware.ConsumerIrManager
-import android.widget.Toast
 import com.monuk7735.nope.remote.infrared.patterns.IRPattern
 import com.monuk7735.nope.remote.infrared.patterns.IRPatternType
 import com.monuk7735.nope.remote.infrared.patterns.Panasonic
-import com.monuk7735.nope.remote.utils.VibrationHelper
 
+/** One Panasonic code. The [id] matches [RemoteKey.id] where both exist. */
 data class PanasonicIrCode(
     val id: String,
     val label: String,
@@ -17,14 +14,11 @@ data class PanasonicIrCode(
 ) {
     fun specText(): String = "Panasonic $device,$subdevice,$function"
 
-    fun toPattern(): IRPattern {
-        val intervals = Panasonic().generate(device, subdevice, function).toIntArray()
-        return IRPattern(
-            irPatternType = IRPatternType.Intervals,
-            frequency = Panasonic.FREQUENCY,
-            data = intervals,
-        )
-    }
+    fun toPattern(): IRPattern = IRPattern(
+        irPatternType = IRPatternType.Intervals,
+        frequency = Panasonic.FREQUENCY,
+        data = Panasonic().generate(device, subdevice, function).toIntArray(),
+    )
 }
 
 object PanasonicIrCodes {
@@ -173,46 +167,7 @@ object PanasonicIrCodes {
         APPS_CANDIDATE,
     )
 
-    fun hasIrEmitter(context: Context): Boolean {
-        val manager = context.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
-        return manager?.hasIrEmitter() == true
-    }
+    private val byId = ALL_COMMON_CODES.associateBy { it.id }
 
-    fun transmitSafe(
-        context: Context,
-        code: PanasonicIrCode,
-        showMissingIrToast: Boolean = true,
-    ): Boolean = transmitSafe(context, code.toPattern(), showMissingIrToast)
-
-    fun transmitSafe(
-        context: Context,
-        pattern: IRPattern,
-        showMissingIrToast: Boolean = true,
-    ): Boolean {
-        val manager = context.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
-        if (manager == null || !manager.hasIrEmitter()) {
-            if (showMissingIrToast) {
-                Toast.makeText(
-                    context,
-                    "此手機未偵測到紅外線發射器",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            return false
-        }
-        return try {
-            manager.transmit(pattern.frequency, pattern.intervals)
-            VibrationHelper.vibrate(context, durationMs = 45)
-            true
-        } catch (e: Exception) {
-            if (showMissingIrToast) {
-                Toast.makeText(
-                    context,
-                    "紅外線發射失敗：${e.message ?: "未知錯誤"}",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            false
-        }
-    }
+    fun findById(id: String): PanasonicIrCode? = byId[id]
 }

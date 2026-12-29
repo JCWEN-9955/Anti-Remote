@@ -9,6 +9,8 @@ import com.monuk7735.nope.remote.R
 
 object VibrationHelper {
 
+    private const val CLICK_MS = 25L
+
     fun shouldVibrate(context: Context): Boolean {
         val prefs = context.getSharedPreferences(
             context.getString(R.string.shared_pref_app_settings),
@@ -34,6 +36,19 @@ object VibrationHelper {
         if (!shouldVibrate(context)) return
         val targetVibrator = vibrator ?: getVibrator(context) ?: return
         vibrate(targetVibrator, durationMs)
+    }
+
+    /** Short feedback for a key press. Uses the tuned click of the device where available. */
+    fun click(context: Context) {
+        if (!shouldVibrate(context)) return
+        val vibrator = getVibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+            }
+        } else {
+            vibrate(vibrator, CLICK_MS)
+        }
     }
 
     fun vibrate(vibrator: Vibrator, durationMs: Long = 100) {

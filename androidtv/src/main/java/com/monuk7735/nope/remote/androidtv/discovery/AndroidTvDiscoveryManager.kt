@@ -2,7 +2,6 @@ package com.monuk7735.nope.remote.androidtv.discovery
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -11,11 +10,13 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
-import java.util.Collections
+import java.net.Inet4Address
+import java.net.InetAddress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,22 +26,20 @@ import kotlinx.coroutines.launch
 
 data class DiscoveredTvDevice(val name: String, val host: String, val port: Int)
 
-class AndroidTvDiscoveryManager(private val context: Context) {
+/**
+ * Finds Android TV devices with mDNS.
+ *
+ * Framework callbacks arrive on their own threads. They are all forwarded to the main thread, so
+ * the state below needs no locks. Callbacks of an earlier scan are recognised by [generation].
+ */
+class AndroidTvDiscoveryManager(context: Context) {
 
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
-    private val wifiManager = context.applicationContext.getSystemService(
-        Context.WIFI_SERVICE,
-    ) as? WifiManager
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private val nsdManager = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val connectivityManager =
-        context.applicationContext.getSystemService(
-            Context.CONNECTIVITY_SERVICE,
-        ) as? ConnectivityManager
-
-    private var multicastLock: WifiManager.MulticastLock? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var networkChangeDebounceJob: Job? = null
-    private var lastNetwork: Network? = null
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
     private val _discoveredDevices = MutableStateFlow<List<DiscoveredTvDevice>>(emptyList())
     val discoveredDevices: StateFlow<List<DiscoveredTvDevice>> = _discoveredDevices.asStateFlow()
@@ -48,60 +47,166 @@ class AndroidTvDiscoveryManager(private val context: Context) {
     private val _isDiscovering = MutableStateFlow(false)
     val isDiscovering: StateFlow<Boolean> = _isDiscovering.asStateFlow()
 
-    private val activeListeners =
-        Collections.synchronizedList(mutableListOf<NsdManager.DiscoveryListener>())
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var currentNetwork: Network? = null
+    private var networkChangeJob: Job? = null
+
+    private var generation = 0
+    private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
     private val resolveQueue = ArrayDeque<NsdServiceInfo>()
     private var isResolving = false
-    private var timeoutJob: Job? = null
-    private var isRescanning = false
-    private var rescanJob: Job? = null
 
-    companion object {
-        private const val TAG = "TvDiscovery"
-        const val SERVICE_TYPE_V2 = "_androidtvremote2._tcp"
-        const val SERVICE_TYPE_V1 = "_androidtvremote._tcp"
-        private const val SCAN_TIMEOUT_MS = 15000L
-    }
-
-    @Synchronized
     fun startDiscovery() {
         registerNetworkCallback()
-        if (_isDiscovering.value) return
-        startDiscoveryInternal()
+        if (!_isDiscovering.value) startScan(delayMs = 0L)
+    }
+
+    /** Starts over with an empty list. */
+    fun rescan() {
+        registerNetworkCallback()
+        stopScan()
+        _discoveredDevices.value = emptyList()
+        // NsdManager needs a moment to release the previous listeners.
+        startScan(delayMs = RESTART_DELAY_MS)
+    }
+
+    /** Stops scanning and releases everything. Devices found so far stay available. */
+    fun stopDiscovery() {
+        stopScan()
+        scope.coroutineContext.cancelChildren()
+        networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
+        networkCallback = null
+        currentNetwork = null
+    }
+
+    private fun startScan(delayMs: Long) {
+        val scan = ++generation
+        _isDiscovering.value = true
+        scope.launch {
+            delay(delayMs)
+            if (scan != generation) return@launch
+            acquireMulticastLock()
+            discover(SERVICE_TYPE_V2, scan)
+            delay(SECOND_TYPE_DELAY_MS)
+            if (scan != generation) return@launch
+            discover(SERVICE_TYPE_V1, scan)
+            delay(SCAN_TIMEOUT_MS)
+            if (scan == generation) stopScan()
+        }
+    }
+
+    private fun stopScan() {
+        generation++
+        _isDiscovering.value = false
+        listeners.forEach { listener ->
+            // Throws when the listener never got to start.
+            runCatching { nsdManager?.stopServiceDiscovery(listener) }
+        }
+        listeners.clear()
+        resolveQueue.clear()
+        isResolving = false
+        runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
+        multicastLock = null
+    }
+
+    private fun acquireMulticastLock() {
+        multicastLock = runCatching {
+            wifiManager?.createMulticastLock("AntiRemote_mDNS")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+    }
+
+    private fun discover(serviceType: String, scan: Int) {
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(regType: String) = Unit
+            override fun onDiscoveryStopped(serviceType: String) = Unit
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) = onMain(scan) {
+                resolveQueue.add(serviceInfo)
+                resolveNext(scan)
+            }
+
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) = onMain(scan) {
+                val name = cleanServiceName(serviceInfo.serviceName.orEmpty())
+                _discoveredDevices.update { devices -> devices.filterNot { it.name == name } }
+            }
+
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) =
+                onMain(scan) {
+                    Log.w(TAG, "Discovery of $serviceType failed: $errorCode")
+                    listeners.remove(this)
+                    if (listeners.isEmpty()) stopScan()
+                }
+        }
+        listeners.add(listener)
+        runCatching {
+            nsdManager?.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure { listeners.remove(listener) }
+    }
+
+    private fun onMain(scan: Int, block: () -> Unit) {
+        scope.launch { if (scan == generation) block() }
+    }
+
+    /** Older Android versions resolve only one service at a time. */
+    @Suppress("DEPRECATION")
+    private fun resolveNext(scan: Int) {
+        if (isResolving) return
+        val service = resolveQueue.removeFirstOrNull() ?: return
+        isResolving = true
+
+        fun finish() {
+            isResolving = false
+            resolveNext(scan)
+        }
+
+        val listener = object : NsdManager.ResolveListener {
+            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) =
+                onMain(scan) { finish() }
+
+            override fun onServiceResolved(serviceInfo: NsdServiceInfo) = onMain(scan) {
+                addDevice(serviceInfo)
+                finish()
+            }
+        }
+        runCatching { nsdManager?.resolveService(service, listener) }.onFailure { finish() }
+    }
+
+    private fun addDevice(info: NsdServiceInfo) {
+        val host = preferredAddress(info)?.hostAddress ?: return
+        val name = cleanServiceName(info.serviceName.orEmpty()).ifEmpty { host }
+        _discoveredDevices.update { devices ->
+            if (devices.any { it.host == host }) {
+                devices
+            } else {
+                devices + DiscoveredTvDevice(name, host, info.port)
+            }
+        }
+    }
+
+    /** Link-local IPv6 addresses carry an interface name that means nothing after a restart. */
+    @Suppress("DEPRECATION")
+    private fun preferredAddress(info: NsdServiceInfo): InetAddress? {
+        val addresses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            info.hostAddresses
+        } else {
+            listOfNotNull(info.host)
+        }
+        return addresses.firstOrNull { it is Inet4Address }
+            ?: addresses.firstOrNull { !it.isLinkLocalAddress }
     }
 
     private fun registerNetworkCallback() {
         if (networkCallback != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                if (lastNetwork == null) {
-                    lastNetwork = network
-                    return
-                }
-                if (lastNetwork != network) {
-                    lastNetwork = network
-                    scheduleNetworkRescan()
-                }
-            }
-
-            override fun onLost(network: Network) {
-                if (lastNetwork == network) {
-                    lastNetwork = null
-                    scheduleNetworkRescan()
-                }
-            }
-
-            override fun onLinkPropertiesChanged(
-                network: Network,
-                linkProperties: LinkProperties,
-            ) {
-                if (lastNetwork == network) {
-                    scheduleNetworkRescan()
-                }
-            }
+            override fun onAvailable(network: Network) = onNetworkChanged(network)
+            override fun onLost(network: Network) = onNetworkChanged(null)
         }
-
-        try {
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 connectivityManager?.registerDefaultNetworkCallback(callback)
             } else {
@@ -111,263 +216,33 @@ class AndroidTvDiscoveryManager(private val context: Context) {
                 connectivityManager?.registerNetworkCallback(request, callback)
             }
             networkCallback = callback
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to register network callback", e)
-        }
+        }.onFailure { Log.w(TAG, "Cannot watch the network", it) }
     }
 
-    private fun scheduleNetworkRescan() {
-        networkChangeDebounceJob?.cancel()
-        networkChangeDebounceJob = scope.launch {
-            delay(600)
-            Log.d(TAG, "Network change detected, refreshing discovery")
-            rescan()
-        }
-    }
-
-    private fun startDiscoveryInternal() {
-        _isDiscovering.value = true
-
-        try {
-            if (multicastLock == null) {
-                multicastLock = wifiManager?.createMulticastLock("NopeRemote_mDNS")?.apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to acquire multicast lock", e)
-        }
-
-        startDiscoveryForServiceType(SERVICE_TYPE_V2)
+    private fun onNetworkChanged(network: Network?) {
         scope.launch {
-            delay(200)
-            if (_isDiscovering.value) {
-                startDiscoveryForServiceType(SERVICE_TYPE_V1)
-            }
-        }
-
-        timeoutJob?.cancel()
-        timeoutJob = scope.launch {
-            delay(SCAN_TIMEOUT_MS)
-            if (_isDiscovering.value) {
-                stopDiscoveryServices()
+            val previous = currentNetwork
+            currentNetwork = network
+            // The first callback only reports the network we are already on.
+            if (network == null || previous == null || previous == network) return@launch
+            networkChangeJob?.cancel()
+            networkChangeJob = scope.launch {
+                delay(NETWORK_SETTLE_MS)
+                rescan()
             }
         }
     }
 
-    @Synchronized
-    fun rescan() {
-        rescanJob?.cancel()
-        timeoutJob?.cancel()
-        timeoutJob = null
-        isRescanning = true
-        _isDiscovering.value = true
-        _discoveredDevices.value = emptyList()
+    companion object {
+        private const val TAG = "TvDiscovery"
+        const val SERVICE_TYPE_V2 = "_androidtvremote2._tcp"
+        const val SERVICE_TYPE_V1 = "_androidtvremote._tcp"
+        private const val SCAN_TIMEOUT_MS = 15_000L
+        private const val RESTART_DELAY_MS = 300L
+        private const val SECOND_TYPE_DELAY_MS = 200L
+        private const val NETWORK_SETTLE_MS = 600L
 
-        synchronized(activeListeners) {
-            for (listener in activeListeners) {
-                try {
-                    nsdManager?.stopServiceDiscovery(listener)
-                } catch (_: Exception) {}
-            }
-            activeListeners.clear()
-        }
-
-        synchronized(resolveQueue) {
-            resolveQueue.clear()
-            isResolving = false
-        }
-
-        rescanJob = scope.launch {
-            delay(300)
-            isRescanning = false
-            startDiscoveryInternal()
-        }
-    }
-
-    private fun startDiscoveryForServiceType(serviceType: String) {
-        val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(regType: String) {
-                Log.d(TAG, "Discovery started for $regType")
-                _isDiscovering.value = true
-            }
-
-            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                Log.d(
-                    TAG,
-                    "Service found: ${serviceInfo.serviceName} type=${serviceInfo.serviceType}",
-                )
-                queueResolve(serviceInfo)
-            }
-
-            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                val name = cleanServiceName(serviceInfo.serviceName ?: "")
-                _discoveredDevices.update { list ->
-                    list.filterNot { it.name == name }
-                }
-            }
-
-            override fun onDiscoveryStopped(serviceType: String) {
-                Log.d(TAG, "Discovery stopped for $serviceType")
-                synchronized(activeListeners) {
-                    activeListeners.remove(this)
-                    if (!isRescanning && activeListeners.isEmpty()) {
-                        _isDiscovering.value = false
-                    }
-                }
-            }
-
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                Log.e(TAG, "Start discovery failed for $serviceType with error $errorCode")
-                synchronized(activeListeners) {
-                    activeListeners.remove(this)
-                    if (!isRescanning && activeListeners.isEmpty()) {
-                        _isDiscovering.value = false
-                    }
-                }
-                try {
-                    nsdManager?.stopServiceDiscovery(this)
-                } catch (_: Exception) {}
-            }
-
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                Log.e(TAG, "Stop discovery failed for $serviceType with error $errorCode")
-                synchronized(activeListeners) {
-                    activeListeners.remove(this)
-                    if (!isRescanning && activeListeners.isEmpty()) {
-                        _isDiscovering.value = false
-                    }
-                }
-            }
-        }
-
-        try {
-            nsdManager?.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
-            activeListeners.add(listener)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start discovery for $serviceType", e)
-            if (!isRescanning && activeListeners.isEmpty()) {
-                _isDiscovering.value = false
-            }
-        }
-    }
-
-    private fun queueResolve(serviceInfo: NsdServiceInfo) {
-        synchronized(resolveQueue) {
-            resolveQueue.add(serviceInfo)
-            if (!isResolving) {
-                processNextResolve()
-            }
-        }
-    }
-
-    private fun processNextResolve() {
-        val next = synchronized(resolveQueue) {
-            if (resolveQueue.isEmpty()) {
-                isResolving = false
-                return
-            }
-            isResolving = true
-            resolveQueue.removeFirst()
-        }
-
-        try {
-            nsdManager?.resolveService(
-                next,
-                object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                        Log.w(TAG, "Resolve failed for ${serviceInfo.serviceName}: $errorCode")
-                        synchronized(resolveQueue) {
-                            isResolving = false
-                            processNextResolve()
-                        }
-                    }
-
-                    override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
-                        val host = resolvedInfo.host?.hostAddress
-                        val name = cleanServiceName(
-                            resolvedInfo.serviceName ?: host ?: "Android TV",
-                        )
-                        val port = resolvedInfo.port
-                        Log.d(TAG, "Resolved service: $name at $host:$port")
-
-                        if (host != null) {
-                            val device = DiscoveredTvDevice(
-                                name = name,
-                                host = host,
-                                port = port,
-                            )
-                            _discoveredDevices.update { list ->
-                                if (list.none { it.host == host }) {
-                                    list + device
-                                } else {
-                                    list
-                                }
-                            }
-                        }
-
-                        synchronized(resolveQueue) {
-                            isResolving = false
-                            processNextResolve()
-                        }
-                    }
-                },
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Error invoking resolveService", e)
-            synchronized(resolveQueue) {
-                isResolving = false
-                processNextResolve()
-            }
-        }
-    }
-
-    private fun cleanServiceName(rawName: String): String =
-        rawName.replace("\\032", " ").replace("\\", "").trim()
-
-    @Synchronized
-    private fun stopDiscoveryServices() {
-        rescanJob?.cancel()
-        rescanJob = null
-        isRescanning = false
-        timeoutJob?.cancel()
-        timeoutJob = null
-        _isDiscovering.value = false
-
-        synchronized(activeListeners) {
-            for (listener in activeListeners) {
-                try {
-                    nsdManager?.stopServiceDiscovery(listener)
-                } catch (_: Exception) {}
-            }
-            activeListeners.clear()
-        }
-
-        synchronized(resolveQueue) {
-            resolveQueue.clear()
-            isResolving = false
-        }
-
-        try {
-            if (multicastLock?.isHeld == true) {
-                multicastLock?.release()
-            }
-        } catch (_: Exception) {}
-        multicastLock = null
-    }
-
-    @Synchronized
-    fun stopDiscovery() {
-        stopDiscoveryServices()
-        networkChangeDebounceJob?.cancel()
-        networkChangeDebounceJob = null
-        networkCallback?.let { callback ->
-            try {
-                connectivityManager?.unregisterNetworkCallback(callback)
-            } catch (_: Exception) {}
-            networkCallback = null
-        }
-        lastNetwork = null
+        internal fun cleanServiceName(rawName: String): String =
+            rawName.replace("\\032", " ").replace("\\", "").trim()
     }
 }

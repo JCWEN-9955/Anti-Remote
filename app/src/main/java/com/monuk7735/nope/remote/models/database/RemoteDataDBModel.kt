@@ -84,34 +84,6 @@ data class RemoteDataDBModel(
         return null
     }
 
-    fun getAllDigits(): List<RemoteButtonDBModel> {
-        val digits = mutableMapOf<Int, RemoteButtonDBModel>()
-
-        onScreenRemoteButtonDBS.forEach { button ->
-            button.getDigitValue()?.let { digits[it] = button }
-        }
-
-        offScreenRemoteButtonDBS.forEach { button ->
-            button.getDigitValue()?.let { digits[it] = button }
-        }
-
-        if (digits.size < 10) return emptyList()
-
-        return (0..9).map { digits[it]!! }
-    }
-
-    fun getAllOffScreen(): List<RemoteButtonDBModel> {
-        val toRet = mutableListOf<RemoteButtonDBModel>()
-
-        offScreenRemoteButtonDBS.forEach { button ->
-            if (button.getDigitValue() == null) {
-                toRet.add(button)
-            }
-        }
-
-        return toRet
-    }
-
     fun getCustomLayoutType(): CustomRemoteLayout {
         val isCamera = type.contains("Camera", ignoreCase = true) ||
             type.contains("DSLR", ignoreCase = true)

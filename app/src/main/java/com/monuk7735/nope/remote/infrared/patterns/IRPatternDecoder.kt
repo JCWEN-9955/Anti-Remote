@@ -1,23 +1,32 @@
 package com.monuk7735.nope.remote.infrared.patterns
 
+/** Decodes learned Pronto hex codes (`0000 006D ...`). */
 class IRPatternDecoder(hexData: String) {
 
-    var irPattern: IRPattern
+    val irPattern: IRPattern
 
     init {
-        val dec = mutableListOf<Int>()
-        var cleanHex = hexData.replace("0x", "").replace("\\s+".toRegex(), "")
+        val words = hexData.replace("0x", "", ignoreCase = true)
+            .filterNot { it.isWhitespace() }
+            .chunked(4)
+            .map { requireNotNull(it.toIntOrNull(16)) { "Not a hexadecimal Pronto code" } }
+        require(words.size > HEADER_WORDS && words[0] == 0) { "Unsupported Pronto code" }
+        require(words[1] > 0) { "Pronto code without a carrier frequency" }
 
-        cleanHex.chunked(4).forEach {
-            dec.add(it.toInt(16))
-        }
+        irPattern = IRPattern(
+            irPatternType = IRPatternType.Cycles,
+            frequency = (1_000_000.0 / (words[1] * PRONTO_CLOCK)).toInt(),
+            data = words.drop(HEADER_WORDS).toIntArray(),
+        )
+    }
 
-        dec.removeAt(0)
-        var frequency = dec.removeAt(0)
-        frequency = (1000000.0 / (frequency * 0.241246)).toInt()
-        dec.removeAt(0)
-        dec.removeAt(0)
+    companion object {
+        private const val HEADER_WORDS = 4
 
-        irPattern = IRPattern(IRPatternType.Cycles, frequency, dec.toIntArray())
+        /** Period of the Pronto clock in microseconds. */
+        const val PRONTO_CLOCK = 0.241246
+
+        fun decodeOrNull(hexData: String): IRPattern? =
+            runCatching { IRPatternDecoder(hexData).irPattern }.getOrNull()
     }
 }

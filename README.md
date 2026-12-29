@@ -214,3 +214,4 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 - 基於 **[monuk7735/nope-remote](https://github.com/monuk7735/nope-remote)** 改良製作，感謝原作者與所有貢獻者。
 - 感謝社群紅外線碼庫：[probonopd/irdb](https://github.com/probonopd/irdb)、[irext/database](https://github.com/irext/database)、[ysard/mi_remote_database](https://github.com/ysard/mi_remote_database)、[Lucaslhm/Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB)、[flipperdevices/IRDB](https://github.com/flipperdevices/IRDB)。
 - Android TV Remote v2 IME 計數器修復參考：[tronikos/androidtvremote2](https://github.com/tronikos/androidtvremote2)。
+ 

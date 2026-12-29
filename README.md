@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="fastlane/metadata/android/en-US/images/icon.png" width="116" alt="Anti-Remote Logo" />
+  <img src="docs/icon.png" width="116" alt="Anti-Remote Logo" />
 
   <h1>Anti-Remote</h1>
 

@@ -29,12 +29,16 @@ import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
-class AndroidTvSslManager(private val context: Context) {
+class AndroidTvSslManager internal constructor(private val storageDir: File) {
+
+    constructor(context: Context) : this(context.filesDir)
 
     companion object {
         private const val KEYSTORE_NAME = "androidtv_keystore.p12"
+        private const val KEYSTORE_PASSWORD_NAME = "androidtv_keystore.pass"
         private const val KEY_ALIAS = "atv_client_identity"
-        private val KEYSTORE_PASSWORD = "noperemote_atv_keystore".toCharArray()
+        private const val PASSWORD_BYTE_LENGTH = 32
+        private val HEX_DIGITS = "0123456789abcdef".toCharArray()
 
         @Volatile
         private var instance: AndroidTvSslManager? = null
@@ -45,11 +49,25 @@ class AndroidTvSslManager(private val context: Context) {
             }
         }
 
+        internal fun deleteKeystoreFiles(storageDir: File): Boolean {
+            val targets = listOf(
+                File(storageDir, KEYSTORE_NAME),
+                File(storageDir, KEYSTORE_PASSWORD_NAME),
+                File(storageDir, "$KEYSTORE_PASSWORD_NAME.tmp"),
+            )
+            var allDeleted = true
+            for (file in targets) {
+                if (file.exists() && !file.delete()) {
+                    allDeleted = false
+                }
+            }
+            return allDeleted
+        }
+
         fun clearAllPairingData(context: Context): Boolean {
             synchronized(this) {
                 instance = null
             }
-            val keystoreFile = File(context.filesDir, KEYSTORE_NAME)
             try {
                 val sslContext = SSLContext.getInstance("TLS")
                 val sessionContext = sslContext.clientSessionContext
@@ -58,11 +76,7 @@ class AndroidTvSslManager(private val context: Context) {
                     sessionContext.getSession(ids.nextElement())?.invalidate()
                 }
             } catch (_: Exception) {}
-            return if (keystoreFile.exists()) {
-                keystoreFile.delete()
-            } else {
-                true
-            }
+            return deleteKeystoreFiles(context.filesDir)
         }
 
         fun stripLeadingZeros(bytes: ByteArray): ByteArray {
@@ -89,10 +103,89 @@ class AndroidTvSslManager(private val context: Context) {
 
     fun getClientPublicKey(): RSAPublicKey = getClientCertificate().publicKey as RSAPublicKey
 
+    @Synchronized
     fun clearPairing(): Boolean {
         cachedKeyPair = null
         cachedCertificate = null
-        return clearAllPairingData(context)
+        synchronized(AndroidTvSslManager::class.java) {
+            if (instance === this) {
+                instance = null
+            }
+        }
+        try {
+            val sslContext = SSLContext.getInstance("TLS")
+            val sessionContext = sslContext.clientSessionContext
+            val ids = sessionContext.ids
+            while (ids.hasMoreElements()) {
+                sessionContext.getSession(ids.nextElement())?.invalidate()
+            }
+        } catch (_: Exception) {}
+        return deleteKeystoreFiles(storageDir)
+    }
+
+    private fun restrictFilePermissions(file: File) {
+        file.setReadable(false, false)
+        file.setWritable(false, false)
+        file.setExecutable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+    }
+
+    private fun loadExistingPassword(passwordFile: File): CharArray? {
+        if (!passwordFile.exists()) {
+            return null
+        }
+        return try {
+            val text = passwordFile.readText(Charsets.UTF_8).trim()
+            if (text.isEmpty()) null else text.toCharArray()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun generateAndSavePassword(passwordFile: File): CharArray {
+        val randomBytes = ByteArray(PASSWORD_BYTE_LENGTH)
+        val hexChars = CharArray(PASSWORD_BYTE_LENGTH * 2)
+        try {
+            SecureRandom().nextBytes(randomBytes)
+            for (i in randomBytes.indices) {
+                val value = randomBytes[i].toInt() and 0xFF
+                hexChars[i * 2] = HEX_DIGITS[value ushr 4]
+                hexChars[i * 2 + 1] = HEX_DIGITS[value and 0x0F]
+            }
+            if (!storageDir.exists()) {
+                storageDir.mkdirs()
+            }
+            val utf8Bytes = String(hexChars).toByteArray(Charsets.UTF_8)
+            val tmpFile = File(storageDir, "$KEYSTORE_PASSWORD_NAME.tmp")
+            try {
+                FileOutputStream(tmpFile).use { fos ->
+                    fos.write(utf8Bytes)
+                    fos.fd.sync()
+                }
+                restrictFilePermissions(tmpFile)
+                if (passwordFile.exists()) {
+                    passwordFile.delete()
+                }
+                if (!tmpFile.renameTo(passwordFile)) {
+                    FileOutputStream(passwordFile).use { fos ->
+                        fos.write(utf8Bytes)
+                        fos.fd.sync()
+                    }
+                    tmpFile.delete()
+                }
+                restrictFilePermissions(passwordFile)
+            } finally {
+                utf8Bytes.fill(0)
+                if (tmpFile.exists()) {
+                    tmpFile.delete()
+                }
+            }
+            return hexChars.copyOf()
+        } finally {
+            randomBytes.fill(0)
+            hexChars.fill('\u0000')
+        }
     }
 
     @Synchronized
@@ -103,27 +196,36 @@ class AndroidTvSslManager(private val context: Context) {
             }
         }
 
-        val keystoreFile = File(context.filesDir, KEYSTORE_NAME)
+        val keystoreFile = File(storageDir, KEYSTORE_NAME)
+        val passwordFile = File(storageDir, KEYSTORE_PASSWORD_NAME)
         val keyStore = KeyStore.getInstance("PKCS12")
 
-        if (keystoreFile.exists()) {
-            try {
-                FileInputStream(keystoreFile).use { fis ->
-                    keyStore.load(fis, KEYSTORE_PASSWORD)
+        if (keystoreFile.exists() && passwordFile.exists()) {
+            val existingPassword = loadExistingPassword(passwordFile)
+            if (existingPassword != null) {
+                try {
+                    FileInputStream(keystoreFile).use { fis ->
+                        keyStore.load(fis, existingPassword)
+                    }
+                    val privateKey =
+                        keyStore.getKey(KEY_ALIAS, existingPassword) as? RSAPrivateKey
+                    val cert = keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
+                    if (privateKey != null && cert != null) {
+                        val keyPair = KeyPair(cert.publicKey, privateKey)
+                        cachedKeyPair = keyPair
+                        cachedCertificate = cert
+                        return Pair(keyPair, cert)
+                    }
+                } catch (_: Exception) {
+                    // Fall through to clean regeneration
+                } finally {
+                    existingPassword.fill('\u0000')
                 }
-                val privateKey =
-                    keyStore.getKey(KEY_ALIAS, KEYSTORE_PASSWORD) as? RSAPrivateKey
-                val cert = keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
-                if (privateKey != null && cert != null) {
-                    val keyPair = KeyPair(cert.publicKey, privateKey)
-                    cachedKeyPair = keyPair
-                    cachedCertificate = cert
-                    return Pair(keyPair, cert)
-                }
-            } catch (e: Exception) {
-                keystoreFile.delete()
             }
         }
+
+        // Remove any legacy .p12 without password file or corrupted artifacts before regenerating
+        deleteKeystoreFiles(storageDir)
 
         // Generate new RSA-2048 keypair
         val keyGen = KeyPairGenerator.getInstance("RSA")
@@ -169,17 +271,24 @@ class AndroidTvSslManager(private val context: Context) {
         val signer = JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private)
         val cert = JcaX509CertificateConverter().getCertificate(certBuilder.build(signer))
 
-        // Save to PKCS12 KeyStore
-        keyStore.load(null, KEYSTORE_PASSWORD)
-        keyStore.setKeyEntry(
-            KEY_ALIAS,
-            keyPair.private,
-            KEYSTORE_PASSWORD,
-            arrayOf<Certificate>(cert),
-        )
+        // Save to PKCS12 KeyStore protected by per-install random password
+        val newPassword = generateAndSavePassword(passwordFile)
+        try {
+            keyStore.load(null, newPassword)
+            keyStore.setKeyEntry(
+                KEY_ALIAS,
+                keyPair.private,
+                newPassword,
+                arrayOf<Certificate>(cert),
+            )
 
-        FileOutputStream(keystoreFile).use { fos ->
-            keyStore.store(fos, KEYSTORE_PASSWORD)
+            FileOutputStream(keystoreFile).use { fos ->
+                keyStore.store(fos, newPassword)
+                fos.fd.sync()
+            }
+            restrictFilePermissions(keystoreFile)
+        } finally {
+            newPassword.fill('\u0000')
         }
 
         cachedKeyPair = keyPair
@@ -187,15 +296,26 @@ class AndroidTvSslManager(private val context: Context) {
         return Pair(keyPair, cert)
     }
 
+    @Synchronized
     fun getKeyManagers(): Array<KeyManager> {
-        val keystoreFile = File(context.filesDir, KEYSTORE_NAME)
-        val keyStore = KeyStore.getInstance("PKCS12")
-        FileInputStream(keystoreFile).use { fis ->
-            keyStore.load(fis, KEYSTORE_PASSWORD)
+        val keystoreFile = File(storageDir, KEYSTORE_NAME)
+        val passwordFile = File(storageDir, KEYSTORE_PASSWORD_NAME)
+        if (!keystoreFile.exists() || !passwordFile.exists()) {
+            loadOrGenerateCertificate()
         }
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-        kmf.init(keyStore, KEYSTORE_PASSWORD)
-        return kmf.keyManagers
+        val password =
+            loadExistingPassword(passwordFile) ?: error("Missing Android TV keystore password")
+        try {
+            val keyStore = KeyStore.getInstance("PKCS12")
+            FileInputStream(keystoreFile).use { fis ->
+                keyStore.load(fis, password)
+            }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+            kmf.init(keyStore, password)
+            return kmf.keyManagers
+        } finally {
+            password.fill('\u0000')
+        }
     }
 
     fun getTrustManagers(): Array<TrustManager> = arrayOf(

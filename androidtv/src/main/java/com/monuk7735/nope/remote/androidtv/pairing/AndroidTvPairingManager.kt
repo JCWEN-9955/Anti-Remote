@@ -2,185 +2,144 @@ package com.monuk7735.nope.remote.androidtv.pairing
 
 import com.google.protobuf.ByteString
 import com.monuk7735.nope.remote.androidtv.proto.pairing.Pairingmessage
+import com.monuk7735.nope.remote.androidtv.proto.pairing.Pairingmessage.PairingMessage
 import com.monuk7735.nope.remote.androidtv.protocol.VarintFraming
 import com.monuk7735.nope.remote.androidtv.ssl.AndroidTvSslManager
-import java.io.InputStream
-import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import javax.net.ssl.SSLSocket
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/** The code does not belong to this phone and TV: a typo, or someone sits in between. */
+class WrongPinException : IllegalArgumentException("Invalid PIN: hash checksum does not match")
+
+/** Runs the Android TV Remote v2 pairing handshake (TCP 6467). */
 class AndroidTvPairingManager(private val sslManager: AndroidTvSslManager) {
 
+    /** Open while the TV shows its PIN. Close it to dismiss the PIN on the TV. */
     class ActivePairingSession internal constructor(
+        private val host: String,
         private val socket: SSLSocket,
-        private val inputStream: InputStream,
-        private val outputStream: OutputStream,
         private val sslManager: AndroidTvSslManager,
     ) : AutoCloseable {
 
+        /**
+         * Blocking. Throws [WrongPinException] for a mistyped code; the session stays open then,
+         * because the check happens locally and nothing was sent to the TV.
+         */
         fun submitPin(pin: String): Boolean {
-            val cleanPin = pin.trim().uppercase()
-            if (cleanPin.length != 6) {
-                throw IllegalArgumentException("PIN must be exactly 6 hexadecimal characters")
-            }
-            if (!cleanPin.matches(Regex("^[0-9A-F]{6}$"))) {
-                throw IllegalArgumentException("PIN must be hexadecimal (0-9, A-F)")
-            }
+            val code = pin.trim().uppercase()
+            require(PIN_FORMAT.matches(code)) { "PIN must be exactly 6 hexadecimal characters" }
 
-            val peerCerts = socket.session.peerCertificates
-            if (peerCerts.isEmpty() || peerCerts[0] !is X509Certificate) {
-                throw IllegalStateException("No valid server certificate found")
-            }
-            val serverCert = peerCerts[0] as X509Certificate
-            val serverPubKey = serverCert.publicKey as? RSAPublicKey
-                ?: throw IllegalStateException("Server public key is not RSA")
-            val clientPubKey = sslManager.getClientPublicKey()
+            val certificate = socket.session.peerCertificates.firstOrNull() as? X509Certificate
+                ?: error("No valid server certificate found")
+            val serverKey = certificate.publicKey as? RSAPublicKey
+                ?: error("Server public key is not RSA")
 
-            val clientModulus = AndroidTvSslManager.stripLeadingZeros(
-                clientPubKey.modulus.abs().toByteArray(),
-            )
-            val clientExponent = AndroidTvSslManager.stripLeadingZeros(
-                clientPubKey.publicExponent.abs().toByteArray(),
-            )
-            val serverModulus = AndroidTvSslManager.stripLeadingZeros(
-                serverPubKey.modulus.abs().toByteArray(),
-            )
-            val serverExponent = AndroidTvSslManager.stripLeadingZeros(
-                serverPubKey.publicExponent.abs().toByteArray(),
-            )
+            val secret = pairingSecret(sslManager.getClientPublicKey(), serverKey, code)
+            val expectedPrefix = code.substring(0, 2).toInt(16)
+            if (secret[0].toInt() and 0xFF != expectedPrefix) throw WrongPinException()
 
-            val nonce = hexToBytes(cleanPin.substring(2))
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            digest.update(clientModulus)
-            digest.update(clientExponent)
-            digest.update(serverModulus)
-            digest.update(serverExponent)
-            digest.update(nonce)
-            val hash = digest.digest()
-
-            val expectedPrefix = cleanPin.substring(0, 2).toInt(16)
-            val actualPrefix = hash[0].toInt() and 0xFF
-            if (actualPrefix != expectedPrefix) {
-                throw IllegalArgumentException("Invalid PIN: hash checksum does not match")
-            }
-
-            val secretMsg = Pairingmessage.PairingMessage.newBuilder()
-                .setProtocolVersion(2)
-                .setStatus(Pairingmessage.PairingMessage.Status.STATUS_OK)
-                .setPairingSecret(
-                    Pairingmessage.PairingSecret.newBuilder()
-                        .setSecret(ByteString.copyFrom(hash)),
+            socket.exchange("Pairing was rejected by TV") {
+                setPairingSecret(
+                    Pairingmessage.PairingSecret.newBuilder().setSecret(
+                        ByteString.copyFrom(secret),
+                    ),
                 )
-                .build()
-
-            VarintFraming.sendFramedMessage(secretMsg.toByteArray(), outputStream)
-
-            val ackBytes = VarintFraming.readFramedMessage(inputStream)
-            val ackMsg = Pairingmessage.PairingMessage.parseFrom(ackBytes)
-            if (ackMsg.status != Pairingmessage.PairingMessage.Status.STATUS_OK) {
-                throw IllegalStateException("Pairing was rejected by TV: status ${ackMsg.status}")
             }
+            sslManager.pinStore.onPaired(host, certificate)
             return true
         }
 
         override fun close() {
-            try {
-                socket.close()
-            } catch (_: Exception) {}
-        }
-
-        private fun hexToBytes(hex: String): ByteArray {
-            val result = ByteArray(hex.length / 2)
-            for (i in result.indices) {
-                val index = i * 2
-                result[i] = hex.substring(index, index + 2).toInt(16).toByte()
-            }
-            return result
+            runCatching { socket.close() }
         }
     }
 
-    suspend fun startPairing(host: String, port: Int = 6467): ActivePairingSession =
+    suspend fun startPairing(host: String, port: Int = DEFAULT_PORT): ActivePairingSession =
         withContext(Dispatchers.IO) {
-            val sslContext = sslManager.createSslContext()
-            val socket = sslContext.socketFactory.createSocket() as SSLSocket
-            socket.connect(InetSocketAddress(host, port), 8000)
-            socket.soTimeout = 30000
-            socket.startHandshake()
+            val socket = sslManager.createSslContext().socketFactory.createSocket() as SSLSocket
+            try {
+                socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+                socket.startHandshake()
 
-            val inputStream = socket.inputStream
-            val outputStream = socket.outputStream
-
-            // 1. Send PairingRequest
-            val pairingRequest = Pairingmessage.PairingMessage.newBuilder()
-                .setProtocolVersion(2)
-                .setStatus(Pairingmessage.PairingMessage.Status.STATUS_OK)
-                .setPairingRequest(
-                    Pairingmessage.PairingRequest.newBuilder()
-                        .setServiceName("atvremote")
-                        .setClientName("Nope Remote"),
-                )
-                .build()
-            VarintFraming.sendFramedMessage(pairingRequest.toByteArray(), outputStream)
-
-            // Read PairingRequestAck
-            val reqAckBytes = VarintFraming.readFramedMessage(inputStream)
-            val reqAckMsg = Pairingmessage.PairingMessage.parseFrom(reqAckBytes)
-            if (reqAckMsg.status != Pairingmessage.PairingMessage.Status.STATUS_OK) {
-                socket.close()
-                throw IllegalStateException("Pairing request failed: ${reqAckMsg.status}")
+                socket.exchange("Pairing request failed") {
+                    setPairingRequest(
+                        Pairingmessage.PairingRequest.newBuilder()
+                            .setServiceName("atvremote")
+                            .setClientName(CLIENT_NAME),
+                    )
+                }
+                socket.exchange("Pairing options failed") {
+                    setPairingOption(
+                        Pairingmessage.PairingOption.newBuilder()
+                            .setPreferredRole(Pairingmessage.RoleType.ROLE_TYPE_INPUT)
+                            .addInputEncodings(PIN_ENCODING),
+                    )
+                }
+                socket.exchange("Pairing configuration failed") {
+                    setPairingConfiguration(
+                        Pairingmessage.PairingConfiguration.newBuilder()
+                            .setClientRole(Pairingmessage.RoleType.ROLE_TYPE_INPUT)
+                            .setEncoding(PIN_ENCODING),
+                    )
+                }
+                // The user may have left while this was blocking. Do not leak the socket then.
+                ensureActive()
+                ActivePairingSession(host, socket, sslManager)
+            } catch (e: Throwable) {
+                runCatching { socket.close() }
+                throw e
             }
+        }
 
-            // 2. Send PairingOption
-            val encoding = Pairingmessage.PairingEncoding.newBuilder()
+    companion object {
+        const val DEFAULT_PORT = 6467
+        private const val CLIENT_NAME = "Nope Remote"
+        private const val CONNECT_TIMEOUT_MS = 8_000
+        private const val HANDSHAKE_TIMEOUT_MS = 30_000
+        private val PIN_FORMAT = Regex("^[0-9A-F]{6}$")
+
+        private val PIN_ENCODING: Pairingmessage.PairingEncoding =
+            Pairingmessage.PairingEncoding.newBuilder()
                 .setType(Pairingmessage.PairingEncoding.EncodingType.ENCODING_TYPE_HEXADECIMAL)
                 .setSymbolLength(6)
                 .build()
-            val pairingOption = Pairingmessage.PairingMessage.newBuilder()
-                .setProtocolVersion(2)
-                .setStatus(Pairingmessage.PairingMessage.Status.STATUS_OK)
-                .setPairingOption(
-                    Pairingmessage.PairingOption.newBuilder()
-                        .setPreferredRole(Pairingmessage.RoleType.ROLE_TYPE_INPUT)
-                        .addInputEncodings(encoding),
-                )
-                .build()
-            VarintFraming.sendFramedMessage(pairingOption.toByteArray(), outputStream)
 
-            // Read Option response
-            val optAckBytes = VarintFraming.readFramedMessage(inputStream)
-            val optAckMsg = Pairingmessage.PairingMessage.parseFrom(optAckBytes)
-            if (optAckMsg.status != Pairingmessage.PairingMessage.Status.STATUS_OK) {
-                socket.close()
-                throw IllegalStateException("Pairing options failed: ${optAckMsg.status}")
+        /**
+         * SHA-256 over both public keys and the last four PIN digits. The first two digits are a
+         * checksum of the result, which ties the PIN on screen to the keys of this connection.
+         */
+        internal fun pairingSecret(
+            clientKey: RSAPublicKey,
+            serverKey: RSAPublicKey,
+            pin: String,
+        ): ByteArray = MessageDigest.getInstance("SHA-256").run {
+            for (key in listOf(clientKey, serverKey)) {
+                update(AndroidTvSslManager.stripLeadingZeros(key.modulus.toByteArray()))
+                update(AndroidTvSslManager.stripLeadingZeros(key.publicExponent.toByteArray()))
             }
-
-            // 3. Send Configuration
-            val configMsg = Pairingmessage.PairingMessage.newBuilder()
-                .setProtocolVersion(2)
-                .setStatus(Pairingmessage.PairingMessage.Status.STATUS_OK)
-                .setPairingConfiguration(
-                    Pairingmessage.PairingConfiguration.newBuilder()
-                        .setClientRole(Pairingmessage.RoleType.ROLE_TYPE_INPUT)
-                        .setEncoding(encoding),
-                )
-                .build()
-            VarintFraming.sendFramedMessage(configMsg.toByteArray(), outputStream)
-
-            // Read ConfigurationAck
-            val cfgAckBytes = VarintFraming.readFramedMessage(inputStream)
-            val cfgAckMsg = Pairingmessage.PairingMessage.parseFrom(cfgAckBytes)
-            if (cfgAckMsg.status != Pairingmessage.PairingMessage.Status.STATUS_OK) {
-                socket.close()
-                throw IllegalStateException("Pairing configuration failed: ${cfgAckMsg.status}")
-            }
-
-            // Now TV is displaying the PIN code
-            ActivePairingSession(socket, inputStream, outputStream, sslManager)
+            update(pin.substring(2).chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+            digest()
         }
+
+        private inline fun SSLSocket.exchange(
+            failure: String,
+            fill: PairingMessage.Builder.() -> Unit,
+        ) {
+            val request = PairingMessage.newBuilder()
+                .setProtocolVersion(2)
+                .setStatus(PairingMessage.Status.STATUS_OK)
+                .apply(fill)
+                .build()
+            VarintFraming.sendFramedMessage(request.toByteArray(), outputStream)
+            val reply = PairingMessage.parseFrom(VarintFraming.readFramedMessage(inputStream))
+            check(reply.status == PairingMessage.Status.STATUS_OK) { "$failure: ${reply.status}" }
+        }
+    }
 }

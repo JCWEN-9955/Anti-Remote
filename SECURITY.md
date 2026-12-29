@@ -17,25 +17,26 @@ Please include:
 ## Security Architecture Notes
 
 - **Local-only storage**: Pairing certificates, device IPs, and custom shortcuts are stored exclusively on-device with no analytics, ads, telemetry, or cloud accounts.
-- **Backup disabled (`android:allowBackup="false"`)**: Prevents pairing private keys (`androidtv_keystore.p12`), the per-install keystore password file (`androidtv_keystore.pass`), and saved account labels from being exported via cloud backup or ADB backup.
-- **Pairing keystore password hardening**: `androidtv_keystore.p12` is encrypted with a unique per-install 256-bit `SecureRandom` password stored in app-private `filesDir/androidtv_keystore.pass` with owner-only (`0600`) file permissions. No hardcoded keystore password exists in source code. Upgrading from `<= v1.0.1` cleanly regenerates the pairing identity (requiring a one-time 6-digit PIN re-pair on port `6467`). Note that this pairing keystore is completely separate from the APK release signing keystore.
+- **Left out of backups**: `android:allowBackup="false"`, and `data_extraction_rules.xml` keeps everything out of cloud backups. When Android copies apps to a new phone, settings and remotes move along, but the pairing key, the remembered TVs and downloaded databases do not.
+- **Protected pairing key**: `androidtv_keystore.p12` is encrypted with a random 256-bit password created on each phone. That password is stored encrypted by a non-exportable AES-GCM key in the Android Keystore (`SecretProtector`). Phones whose Keystore is unusable fall back to an app-private file with owner-only permissions. Files are written atomically. Upgrading from 1.1.0 encrypts the existing password and keeps all pairings.
+- **Deleting pairings**: Settings can delete the pairing key and all remembered TVs. Open connections are closed at the same moment.
 - **Release signing & modern crypto dependencies**: Release APKs are configured to read signing credentials from a local gitignored `keystore.properties` file and never silently fall back to debug keys. Client X.509v3 certificate generation uses BouncyCastle `1.87` (`bcprov-jdk18on` / `bcpkix-jdk18on`).
-- **Non-exported download service**: `RepoDownloadService` sets `android:exported="false"`, enforces `https://` URLs, blocks `..` directory names, and validates canonical extraction paths (Zip/Tar Slip protection within `filesDir/repos/<name>`).
+- **Downloads**: `RepoDownloadService` is not exported and accepts `https://` only, also after redirects. Archives are extracted to a staging folder with limits on total size, file size and number of files, and with canonical path checks (Zip/Tar Slip). The new database replaces the old one only after it was extracted completely.
+- **No clear text**: `network_security_config.xml` turns off unencrypted HTTP for the whole app.
+- **Bounded input**: messages from the TV are limited to 1 MiB, and links typed or stored as shortcuts are checked before they are sent or opened.
 - **Least privilege & external links**: Speech input uses the system `RecognizerIntent` flow (no `RECORD_AUDIO` permission). Official OTT device login shortcuts validate `https://` before opening an external browser intent.
 
 ---
 
-## Android TV Remote v2 LAN TLS (Trust-All Rationale)
+## Android TV Remote v2: How a TV Is Recognized
 
-`AndroidTvSslManager.getTrustManagers()` uses a `trust-all` `X509TrustManager` (`checkServerTrusted` does not validate a CA chain or hostname). This is an **intentional design requirement** of the Android TV Remote v2 protocol, not an oversight:
+TVs and boxes present **self-signed certificates** that no public authority has signed and that are not bound to a host name. Ordinary certificate checks can therefore never succeed. The app uses *trust on first use* instead, the same idea as SSH:
 
-- **Why `trust-all` is required**: Android / Google TV devices and set-top boxes on a local network present locally generated **self-signed X.509 certificates** that are not signed by any public Certificate Authority and are not bound to a public DNS name. Standard CA-chain and hostname verification therefore cannot succeed against these devices.
-- **How device identity is verified**: During initial pairing on port `6467`, the client and TV exchange their RSA public keys and a shared secret, then compute a SHA-256 hash encoded into the **6-digit hexadecimal PIN** displayed on the TV screen. Trust is established when the user confirms that exact PIN matches on both screens.
-- **Risk scope**: Because TLS server certificate validation is skipped, a theoretical **LAN man-in-the-middle (MITM)** risk exists on hostile or untrusted networks (such as public Wi-Fi), where an on-path attacker could intercept traffic or attempt to impersonate a TV endpoint.
-- **Mitigations & guidance**:
-  - Always verify that the 6-digit pairing PIN matches the TV screen directly before confirming pairing.
-  - Pair and use Anti-Remote **only on a trusted private/home LAN**; avoid pairing on public or shared untrusted Wi-Fi networks.
-  - Pairing handshake and TLS verification logic are intentionally left unmodified to preserve compatibility with standard Android / Google TV devices.
+- **During pairing** the phone and the TV derive a secret from both public keys and the code shown on the TV. The app checks that secret before it trusts the device, so an attacker in between would have to know the code.
+- **After pairing** the fingerprint of the TV's public key is stored (`ServerPinStore`). Every later connection must present the same key. Otherwise the app closes the connection before it sends anything, says that a different device answers at this address, and offers to pair again.
+- **Pairings made with 1.1.0 or earlier** have no stored fingerprint yet. The first connection after the upgrade records it.
+
+What remains: the pairing code is short. A TV may use another key for the remote port than for pairing, so the first connection after pairing, or after an upgrade, is recorded without a comparison. Pair and upgrade on a network you trust, and compare the code with the TV itself.
 
 ---
 

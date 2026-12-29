@@ -16,6 +16,7 @@ import com.monuk7735.nope.remote.integrated.TransportMode
 import com.monuk7735.nope.remote.integrated.TvBrandPreset
 import com.monuk7735.nope.remote.integrated.TvShortcut
 import com.monuk7735.nope.remote.integrated.UpdateChannel
+import com.monuk7735.nope.remote.ui.Str
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -143,9 +144,9 @@ class IntegratedRemotePrefsTest {
         )
         assertEquals("爱奇艺", RemoteI18n.localizedBoxPillLabel("iqiyi", "愛奇藝", ResolvedLang.ZH_CN))
         assertEquals("Cable TV", RemoteI18n.localizedBoxPillLabel("livetv", "第四台", ResolvedLang.EN))
-        assertEquals("Anti-Remote", RemoteI18n.strings(ResolvedLang.ZH_TW).appTitle)
-        assertEquals("Anti-Remote", RemoteI18n.strings(ResolvedLang.ZH_CN).appTitle)
-        assertEquals("Anti-Remote", RemoteI18n.strings(ResolvedLang.EN).appTitle)
+        assertEquals("首頁", Str.home.of(ResolvedLang.ZH_TW))
+        assertEquals("主页", Str.home.of(ResolvedLang.ZH_CN))
+        assertEquals("Home", Str.home.of(ResolvedLang.EN))
     }
 
     @Test

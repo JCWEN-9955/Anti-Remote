@@ -1,8 +1,8 @@
 package com.monuk7735.nope.remote
 
-import com.monuk7735.nope.remote.composables.ProtocolOption
-import com.monuk7735.nope.remote.composables.generateFrequencyPattern
-import com.monuk7735.nope.remote.composables.generateProtocolPattern
+import com.monuk7735.nope.remote.infrared.ProtocolOption
+import com.monuk7735.nope.remote.infrared.generateFrequencyPattern
+import com.monuk7735.nope.remote.infrared.generateProtocolPattern
 import com.monuk7735.nope.remote.infrared.patterns.IRPatternType
 import com.monuk7735.nope.remote.models.database.RemoteDataDBModel
 import java.util.Date

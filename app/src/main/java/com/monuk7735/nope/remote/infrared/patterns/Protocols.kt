@@ -1,65 +1,67 @@
 package com.monuk7735.nope.remote.infrared.patterns
 
 import com.monuk7735.nope.remote.infrared.IrCommandBuilder
+import com.monuk7735.nope.remote.infrared.IrCommandBuilder.PulseCode
 
+/**
+ * Turns device, subdevice and function numbers into mark and space durations in microseconds.
+ * The numbers follow the conventions of the public IRP definitions used by irdb. A negative number
+ * means "not specified".
+ */
 interface Protocol {
     fun generate(device: Int, subdevice: Int, function: Int): List<Int>
 }
 
-class NECStandard : Protocol {
-    companion object {
-        private const val FREQUENCY = 38028
-        private const val HDR_MARK = 9000
-        private const val HDR_SPACE = 4500
-        private const val BIT_MARK = 560
-        private const val ONE_SPACE = 1690
-        private const val ZERO_SPACE = 560
+private fun Int.orZero() = coerceAtLeast(0)
 
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            BIT_MARK,
-            ONE_SPACE,
-            BIT_MARK,
-            ZERO_SPACE,
-        )
-    }
+/** The NEC family: a leader, four bytes sent least significant bit first, and a stop mark. */
+internal object NecFrame {
+    const val FREQUENCY = 38028
+    const val NEC_LEADER = 9000
+    const val NECX_LEADER = 4500
+    private const val LEADER_SPACE = 4500
+    private const val BIT_MARK = 560
+    private val CODE = PulseCode(BIT_MARK, 1690, BIT_MARK, 560)
 
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
-        IrCommandBuilder(FREQUENCY)
-            .pair(HDR_MARK, HDR_SPACE)
-            .sequenceLSB(SEQUENCE_DEF, 8, device)
-            .sequenceLSB(SEQUENCE_DEF, 8, device.inv())
-            .sequenceLSB(SEQUENCE_DEF, 8, function)
-            .sequenceLSB(SEQUENCE_DEF, 8, function.inv())
+    fun build(leader: Int, vararg bytes: Int): List<Int> =
+        IrCommandBuilder().pair(leader, LEADER_SPACE)
+            .apply { bytes.forEach { bitsLsb(CODE, 8, it) } }
+            .mark(BIT_MARK)
+            .build()
+
+    /** NEC42 as used by Aiwa: 13 address bits and 8 command bits, each followed by its inverse. */
+    fun build42(address: Int, command: Int): List<Int> =
+        IrCommandBuilder().pair(NEC_LEADER, LEADER_SPACE)
+            .bitsLsb(CODE, 13, address)
+            .bitsLsb(CODE, 13, address.inv())
+            .bitsLsb(CODE, 8, command)
+            .bitsLsb(CODE, 8, command.inv())
             .mark(BIT_MARK)
             .build()
 }
 
-class NECSamsung : Protocol {
-    companion object {
-        private const val FREQUENCY = 38028
-        private const val HDR_MARK = 4500
-        private const val HDR_SPACE = 4500
-        private const val BIT_MARK = 560
-        private const val ONE_SPACE = 1690
-        private const val ZERO_SPACE = 560
-
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            BIT_MARK,
-            ONE_SPACE,
-            BIT_MARK,
-            ZERO_SPACE,
-        )
-    }
-
+/** NEC with an 8-bit address. The subdevice is not part of this variant. */
+class NECStandard : Protocol {
     override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
-        IrCommandBuilder(FREQUENCY)
-            .pair(HDR_MARK, HDR_SPACE)
-            .sequenceLSB(SEQUENCE_DEF, 8, device)
-            .sequenceLSB(SEQUENCE_DEF, 8, device)
-            .sequenceLSB(SEQUENCE_DEF, 8, function)
-            .sequenceLSB(SEQUENCE_DEF, 8, function.inv())
-            .mark(BIT_MARK)
-            .build()
+        NecFrame.build(NecFrame.NEC_LEADER, device, device.inv(), function, function.inv())
+}
+
+/** NEC with a 16-bit address. */
+class NECExtended : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        NecFrame.build(NecFrame.NEC_LEADER, device, subdevice, function, function.inv())
+}
+
+/** NECx2, also known as Samsung32. The address byte is sent twice. */
+class NECSamsung : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        NecFrame.build(NecFrame.NECX_LEADER, device, device, function, function.inv())
+}
+
+/** NECx2 with separate device and subdevice bytes. */
+class NECSamsungExtended : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        NecFrame.build(NecFrame.NECX_LEADER, device, subdevice, function, function.inv())
 }
 
 class NEC48k : Protocol {
@@ -67,364 +69,226 @@ class NEC48k : Protocol {
         NECStandard().generate(device, subdevice, function)
 }
 
-class Nokia32 : Protocol {
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val list = mutableListOf<Int>()
-        // Header
-        list.add(417)
-        list.add(278)
-
-        val d = (device and 0xFF).toLong()
-        val s = (subdevice and 0xFF).toLong()
-        val f = (function and 0xFF).toLong()
-        val t = 0L
-        val x = 0L
-
-        val payload = (d shl 24) or (s shl 16) or (t shl 15) or (x shl 8) or f
-
-        // 32 bits encoded as 16 symbols of 2 bits each, MSB first
-        for (i in 15 downTo 0) {
-            val twoBits = (payload shr (i * 2)) and 0b11
-            val offTime = when (twoBits) {
-                0L -> 278
-                1L -> 444
-                2L -> 611
-                3L -> 778
-                else -> 278
-            }
-            list.add(167)
-            list.add(offTime.toInt())
-        }
-
-        list.add(167)
-        return list
-    }
+class Aiwa : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> = NecFrame.build42(
+        address = (device.orZero() and 0xFF) or ((subdevice.orZero() and 0x1F) shl 8),
+        command = function,
+    )
 }
 
-class NECExtended : Protocol {
-    companion object {
-        private const val FREQUENCY = 38028
-        private const val HDR_MARK = 9000
-        private const val HDR_SPACE = 4500
-        private const val BIT_MARK = 560
-        private const val ONE_SPACE = 1690
-        private const val ZERO_SPACE = 560
-
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            BIT_MARK,
-            ONE_SPACE,
-            BIT_MARK,
-            ZERO_SPACE,
-        )
+class Nokia32 : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
+        val payload = ((device.orZero() and 0xFF) shl 24) or
+            ((subdevice.orZero() and 0xFF) shl 16) or
+            (function.orZero() and 0xFF)
+        val builder = IrCommandBuilder().pair(417, 278)
+        // Two bits per symbol, encoded in the length of the space.
+        for (shift in 30 downTo 0 step 2) builder.pair(167, SPACES[(payload ushr shift) and 0b11])
+        return builder.mark(167).build()
     }
 
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
-        IrCommandBuilder(FREQUENCY)
-            .pair(HDR_MARK, HDR_SPACE)
-            .sequenceLSB(SEQUENCE_DEF, 8, device)
-            .sequenceLSB(SEQUENCE_DEF, 8, subdevice)
-            .sequenceLSB(SEQUENCE_DEF, 8, function)
-            .sequenceLSB(SEQUENCE_DEF, 8, function.inv())
-            .mark(BIT_MARK)
-            .build()
+    private companion object {
+        val SPACES = intArrayOf(278, 444, 611, 778)
+    }
 }
 
 class Samsung20 : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        IrCommandBuilder().pair(4512, 4512)
+            .bitsLsb(CODE, 6, device.orZero())
+            .bitsLsb(CODE, 6, subdevice.orZero())
+            .bitsLsb(CODE, 8, function.orZero())
+            .mark(564)
+            .build()
+
     companion object {
         const val FREQUENCY = 38400
-        private const val HDR_MARK = 4512
-        private const val HDR_SPACE = 4512
-        private const val BIT_MARK = 564
-        private const val ONE_SPACE = 1692
-        private const val ZERO_SPACE = 564
-
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            BIT_MARK,
-            ONE_SPACE,
-            BIT_MARK,
-            ZERO_SPACE,
-        )
-    }
-
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val dev = if (device >= 0) device else 0
-        val sub = if (subdevice >= 0) subdevice else 0
-        val func = if (function >= 0) function else 0
-
-        return IrCommandBuilder(FREQUENCY)
-            .pair(HDR_MARK, HDR_SPACE)
-            .sequenceLSB(SEQUENCE_DEF, 6, dev)
-            .sequenceLSB(SEQUENCE_DEF, 6, sub)
-            .sequenceLSB(SEQUENCE_DEF, 8, func)
-            .mark(BIT_MARK)
-            .build()
+        private val CODE = PulseCode(564, 1692, 564, 564)
     }
 }
 
 class Samsung36 : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        IrCommandBuilder().pair(4500, 4500)
+            .bitsLsb(CODE, 8, device.orZero())
+            .bitsLsb(CODE, 8, subdevice.orZero())
+            .pair(500, 4500)
+            .bitsLsb(CODE, 4, 0)
+            .bitsLsb(CODE, 8, function.orZero())
+            .bitsLsb(CODE, 8, function.orZero().inv())
+            .mark(500)
+            .build()
+
     companion object {
         const val FREQUENCY = 38000
-        private const val HDR_MARK = 4500
-        private const val HDR_SPACE = 4500
-        private const val BIT_MARK = 500
-        private const val ONE_SPACE = 1500
-        private const val ZERO_SPACE = 500
-
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            BIT_MARK,
-            ONE_SPACE,
-            BIT_MARK,
-            ZERO_SPACE,
-        )
-    }
-
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val dev = if (device >= 0) device else 0
-        val sub = if (subdevice >= 0) subdevice else 0
-        val func = if (function >= 0) function else 0
-
-        return IrCommandBuilder(FREQUENCY)
-            .pair(HDR_MARK, HDR_SPACE)
-            .sequenceLSB(SEQUENCE_DEF, 8, dev)
-            .sequenceLSB(SEQUENCE_DEF, 8, sub)
-            .pair(BIT_MARK, 4500)
-            .sequenceLSB(SEQUENCE_DEF, 4, 0)
-            .sequenceLSB(SEQUENCE_DEF, 8, func)
-            .sequenceLSB(SEQUENCE_DEF, 8, func.inv())
-            .mark(BIT_MARK)
-            .build()
+        private val CODE = PulseCode(500, 1500, 500, 500)
     }
 }
 
+/** Sony SIRC with 12, 15 or 20 bits. Sony devices expect every frame three times. */
 class SonySIRC(private val bits: Int = 12) : Protocol {
-    companion object {
-        const val FREQUENCY = 40000
-        private const val HDR_MARK = 2400
-        private const val HDR_SPACE = 600
-        private const val ONE_MARK = 1200
-        private const val ONE_SPACE = 600
-        private const val ZERO_MARK = 600
-        private const val ZERO_SPACE = 600
-        private const val REPEAT_COUNT = 3
-        private const val FRAME_PERIOD = 45000
-
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            ONE_MARK,
-            ONE_SPACE,
-            ZERO_MARK,
-            ZERO_SPACE,
-        )
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
+        val (deviceBits, subdeviceBits) = when (bits) {
+            15 -> 8 to 0
+            20 -> 5 to 8
+            else -> 5 to 0
+        }
+        val frame = IrCommandBuilder().pair(2400, 600)
+            .bitsLsb(CODE, 7, function.orZero())
+            .bitsLsb(CODE, deviceBits, device.orZero())
+            .bitsLsb(CODE, subdeviceBits, subdevice.orZero())
+            .build()
+        // The frame ends with a space, so the pause is added to it.
+        val pause = (FRAME_PERIOD - frame.sum()).coerceAtLeast(MIN_PAUSE)
+        val padded = frame.dropLast(1) + (frame.last() + pause)
+        return List(REPEAT_COUNT) { padded }.flatten()
     }
 
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val builder = IrCommandBuilder(FREQUENCY)
-        val dev = if (device >= 0) device else 0
-        val sub = if (subdevice >= 0) subdevice else 0
-        val func = if (function >= 0) function else 0
-
-        val (devBits, subBits) = when (bits) {
-            15 -> Pair(8, 0)
-            20 -> Pair(5, 8)
-            else -> Pair(5, 0)
-        }
-
-        fun bitDuration(value: Int, len: Int): Int {
-            var d = 0
-            for (i in 0 until len) {
-                val isOne = (value and (1 shl i)) != 0
-                d += if (isOne) (ONE_MARK + ONE_SPACE) else (ZERO_MARK + ZERO_SPACE)
-            }
-            return d
-        }
-
-        val packetDuration = (HDR_MARK + HDR_SPACE) +
-            bitDuration(func, 7) +
-            bitDuration(dev, devBits) +
-            (if (subBits > 0) bitDuration(sub, subBits) else 0)
-
-        val gap = (FRAME_PERIOD - packetDuration).coerceAtLeast(10000)
-
-        for (rep in 0 until REPEAT_COUNT) {
-            builder.pair(HDR_MARK, HDR_SPACE)
-                .sequenceLSB(SEQUENCE_DEF, 7, func)
-                .sequenceLSB(SEQUENCE_DEF, devBits, dev)
-            if (subBits > 0) {
-                builder.sequenceLSB(SEQUENCE_DEF, subBits, sub)
-            }
-            builder.space(gap)
-        }
-
-        return builder.build()
+    companion object {
+        const val FREQUENCY = 40000
+        private const val REPEAT_COUNT = 3
+        private const val FRAME_PERIOD = 45000
+        private const val MIN_PAUSE = 10000
+        private val CODE = PulseCode(1200, 600, 600, 600)
     }
 }
 
 class RC5 : Protocol {
-    companion object {
-        const val FREQUENCY = 36000
-        private const val HALF_BIT = 889
-    }
-
     override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val builder = IrCommandBuilder(FREQUENCY)
-        val dev = (if (device >= 0) device else 0) and 0x1F
-        val func = (if (function >= 0) function else 0) and 0x3F
-        val toggle = 0
+        val command = function.orZero()
+        val builder = IrCommandBuilder().mark(HALF_BIT) // Second half of start bit 1
 
-        // Physical transmission begins with the mark phase of start bit 1
-        builder.mark(HALF_BIT)
-
-        val remainingBits = mutableListOf<Int>()
-        remainingBits.add(1) // Start bit 2
-        remainingBits.add(toggle) // Toggle bit
-        for (i in 4 downTo 0) {
-            remainingBits.add((dev shr i) and 1)
-        }
-        for (i in 5 downTo 0) {
-            remainingBits.add((func shr i) and 1)
-        }
-
-        for (bit in remainingBits) {
-            if (bit == 1) {
+        fun bit(value: Int) {
+            if (value and 1 == 1) {
                 builder.space(HALF_BIT).mark(HALF_BIT)
             } else {
                 builder.mark(HALF_BIT).space(HALF_BIT)
             }
         }
-        builder.space(20000)
+        // RC-5X: the second start bit carries the inverted seventh command bit.
+        bit(if (command and 0x40 == 0) 1 else 0)
+        bit(0) // Toggle
+        for (index in 4 downTo 0) bit(device.orZero() shr index)
+        for (index in 5 downTo 0) bit(command shr index)
+        return builder.space(20000).build()
+    }
 
-        return builder.build()
+    companion object {
+        const val FREQUENCY = 36000
+        private const val HALF_BIT = 889
     }
 }
 
-class Panasonic : Protocol {
-    companion object {
-        const val FREQUENCY = 37000
-        private const val HDR_MARK = 3456
-        private const val HDR_SPACE = 1728
-        private const val BIT_MARK = 432
-        private const val ONE_SPACE = 1296
-        private const val ZERO_SPACE = 432
-        private const val TRAIL_SPACE = 74736
+/** RC-6 mode 0. Bits are sent most significant first, a one being mark then space. */
+class RC6Mode0 : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
+        val builder = IrCommandBuilder().pair(2666, 889)
 
-        private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
-            BIT_MARK,
-            ONE_SPACE,
-            BIT_MARK,
-            ZERO_SPACE,
-        )
+        fun bit(value: Int, half: Int = HALF_BIT) {
+            if (value and 1 == 1) builder.mark(half).space(half) else builder.space(half).mark(half)
+        }
+        bit(1) // Start
+        repeat(3) { bit(0) } // Mode 0
+        bit(0, half = HALF_BIT * 2) // Toggle, twice as long
+        for (index in 7 downTo 0) bit(device.orZero() shr index)
+        for (index in 7 downTo 0) bit(function.orZero() shr index)
+        return builder.space(15000).build()
     }
 
+    companion object {
+        const val FREQUENCY = 36000
+        private const val HALF_BIT = 444
+    }
+}
+
+/** Kaseikyo with Panasonic's vendor code (2, 32). */
+class Panasonic : Protocol {
     override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val builder = IrCommandBuilder(FREQUENCY)
-        val dev = if (device >= 0) device else 0
-        val sub = if (subdevice >= 0) subdevice else 0
-        val func = if (function >= 0) function else 0
+        val dev = device.orZero() and 0xFF
+        val sub = subdevice.orZero() and 0xFF
+        val func = function.orZero() and 0xFF
+        return kaseikyo(0x02, 0x20, dev, sub, func, dev xor sub xor func)
+    }
 
-        val oem1 = 0x02
-        val oem2 = 0x20
-        val devByte = dev and 0xFF
-        val subByte = sub and 0xFF
-        val funcByte = func and 0xFF
-        val checksum = (devByte xor subByte xor funcByte) and 0xFF
+    companion object {
+        const val FREQUENCY = 37000
+        private val CODE = PulseCode(432, 1296, 432, 432)
 
-        builder.pair(HDR_MARK, HDR_SPACE)
-            .sequenceLSB(SEQUENCE_DEF, 8, oem1)
-            .sequenceLSB(SEQUENCE_DEF, 8, oem2)
-            .sequenceLSB(SEQUENCE_DEF, 8, devByte)
-            .sequenceLSB(SEQUENCE_DEF, 8, subByte)
-            .sequenceLSB(SEQUENCE_DEF, 8, funcByte)
-            .sequenceLSB(SEQUENCE_DEF, 8, checksum)
-            .mark(BIT_MARK)
-            .space(TRAIL_SPACE)
-
-        return builder.build()
+        internal fun kaseikyo(vararg bytes: Int): List<Int> = IrCommandBuilder().pair(3456, 1728)
+            .apply { bytes.forEach { bitsLsb(CODE, 8, it) } }
+            .pair(432, 74736)
+            .build()
     }
 }
 
 class JVC : Protocol {
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val def = object : IrCommandBuilder.SequenceDefinition {
-            override fun one(builder: IrCommandBuilder, index: Int) {
-                builder.mark(527).space(1581)
-            }
-            override fun zero(builder: IrCommandBuilder, index: Int) {
-                builder.mark(527).space(527)
-            }
-        }
-        return IrCommandBuilder(38000)
-            .mark(8400).space(4200)
-            .sequenceLSB(def, 8, device)
-            .sequenceLSB(def, 8, function)
-            .mark(527).space(15000) // Lead out
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        IrCommandBuilder().pair(8400, 4200)
+            .bitsLsb(CODE, 8, device)
+            .bitsLsb(CODE, 8, function)
+            .pair(527, 15000)
             .build()
+
+    private companion object {
+        val CODE = PulseCode(527, 1581, 527, 527)
     }
+}
+
+/**
+ * Denon and Sharp share one frame: 5 device bits, 8 function bits and a 2-bit tag. It is followed
+ * by a second frame with inverted function and tag.
+ */
+private fun denonFrames(device: Int, function: Int, tag: Int): List<Int> {
+    val code = PulseCode(264, 1848, 264, 792)
+    return IrCommandBuilder()
+        .bitsLsb(code, 5, device.orZero())
+        .bitsLsb(code, 8, function.orZero())
+        .bitsLsb(code, 2, tag)
+        .pair(264, 43560)
+        .bitsLsb(code, 5, device.orZero())
+        .bitsLsb(code, 8, function.orZero().inv())
+        .bitsLsb(code, 2, tag.inv())
+        .pair(264, 43560)
+        .build()
 }
 
 class Denon : Protocol {
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val def = object : IrCommandBuilder.SequenceDefinition {
-            override fun one(builder: IrCommandBuilder, index: Int) {
-                builder.mark(275).space(1900)
-            }
-            override fun zero(builder: IrCommandBuilder, index: Int) {
-                builder.mark(275).space(780)
-            }
-        }
-        val f = function.toLong() and 0xFF
-        val invF = f.inv() and 0xFF
-        return IrCommandBuilder(38000)
-            .sequence(def, 5, device.toLong())
-            .sequence(def, 10, f shl 2)
-            .mark(275).space(45000)
-            // Send inverted
-            .sequence(def, 5, device.toLong())
-            .sequence(def, 10, (invF shl 2) or 0b11)
-            .mark(275).space(45000)
-            .build()
-    }
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        denonFrames(device, function, tag = 0)
+}
+
+class Sharp : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        denonFrames(device, function, tag = 1)
 }
 
 class Mitsubishi : Protocol {
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val def = object : IrCommandBuilder.SequenceDefinition {
-            override fun one(builder: IrCommandBuilder, index: Int) {
-                builder.mark(900).space(300)
-            }
-            override fun zero(builder: IrCommandBuilder, index: Int) {
-                builder.mark(300).space(900)
-            }
-        }
-        return IrCommandBuilder(38000)
-            .mark(4800).space(2400)
-            .sequenceLSB(def, 8, device)
-            .sequenceLSB(def, 8, function)
-            .mark(300).space(24000)
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        IrCommandBuilder()
+            .bitsLsb(CODE, 8, device.orZero())
+            .bitsLsb(CODE, 8, function.orZero())
+            .pair(300, 24000)
             .build()
+
+    companion object {
+        const val FREQUENCY = 32600
+        private val CODE = PulseCode(300, 2100, 300, 900)
     }
 }
 
-class RC6Mode0 : Protocol {
-    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> {
-        val t = 444
-        val def = object : IrCommandBuilder.SequenceDefinition {
-            override fun one(builder: IrCommandBuilder, index: Int) {
-                builder.mark(t).space(t)
-            }
-            override fun zero(builder: IrCommandBuilder, index: Int) {
-                builder.space(t).mark(t)
-            }
-        }
-        return IrCommandBuilder(36000)
-            .mark(2666).space(889) // Header
-            .mark(t).space(t) // Start bit 1
-            // Mode 000
-            .space(t).mark(t).space(t).mark(t).space(t).mark(t)
-            // Toggle bit 0 (double time)
-            .space(t * 2).mark(t * 2)
-            // Device 8, Function 8 MSB
-            .sequence(def, 8, device.toLong())
-            .sequence(def, 8, function.toLong())
-            .space(15000)
+/** RCA-38, used by TCL. Bits are sent most significant first, followed by their inverse. */
+class RCA : Protocol {
+    override fun generate(device: Int, subdevice: Int, function: Int): List<Int> =
+        IrCommandBuilder().pair(3680, 3680)
+            .bitsMsb(CODE, 4, device.orZero())
+            .bitsMsb(CODE, 8, function.orZero())
+            .bitsMsb(CODE, 4, device.orZero().inv())
+            .bitsMsb(CODE, 8, function.orZero().inv())
+            .pair(460, 7360)
             .build()
+
+    companion object {
+        const val FREQUENCY = 38700
+        private val CODE = PulseCode(460, 1840, 460, 920)
     }
 }

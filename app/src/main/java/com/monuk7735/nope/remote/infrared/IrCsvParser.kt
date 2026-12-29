@@ -1,151 +1,136 @@
 package com.monuk7735.nope.remote.infrared
 
+import com.monuk7735.nope.remote.infrared.patterns.Aiwa
 import com.monuk7735.nope.remote.infrared.patterns.Denon
+import com.monuk7735.nope.remote.infrared.patterns.IRPatternDecoder
 import com.monuk7735.nope.remote.infrared.patterns.JVC
 import com.monuk7735.nope.remote.infrared.patterns.Mitsubishi
 import com.monuk7735.nope.remote.infrared.patterns.NEC48k
 import com.monuk7735.nope.remote.infrared.patterns.NECExtended
 import com.monuk7735.nope.remote.infrared.patterns.NECSamsung
+import com.monuk7735.nope.remote.infrared.patterns.NECSamsungExtended
 import com.monuk7735.nope.remote.infrared.patterns.NECStandard
 import com.monuk7735.nope.remote.infrared.patterns.Nokia32
 import com.monuk7735.nope.remote.infrared.patterns.Panasonic
 import com.monuk7735.nope.remote.infrared.patterns.Protocol
 import com.monuk7735.nope.remote.infrared.patterns.RC5
 import com.monuk7735.nope.remote.infrared.patterns.RC6Mode0
+import com.monuk7735.nope.remote.infrared.patterns.RCA
 import com.monuk7735.nope.remote.infrared.patterns.Samsung20
 import com.monuk7735.nope.remote.infrared.patterns.Samsung36
+import com.monuk7735.nope.remote.infrared.patterns.Sharp
 import com.monuk7735.nope.remote.infrared.patterns.SonySIRC
 import kotlin.math.roundToInt
 
+/** Reads irdb's CSV files and converts their codes to Pronto hex. */
 object IrCsvParser {
 
     class UnsupportedProtocolException(message: String) : Exception(message)
 
+    private class Encoder(val frequency: Int, val protocol: Protocol)
+
+    /**
+     * Rows with an unknown protocol are skipped. [UnsupportedProtocolException] is thrown only when
+     * that leaves nothing, so one exotic button no longer hides a whole remote.
+     */
     fun parseCsvAndGenerateHex(
         csvContent: String,
         functionQuery: String? = null,
     ): Map<String, String> {
-        val lines = csvContent.lines()
-        if (lines.isEmpty()) {
+        val lines = csvContent.lineSequence().iterator()
+        if (!lines.hasNext()) return emptyMap()
+        val header = splitRow(lines.next())
+
+        fun column(vararg names: String) =
+            header.indexOfFirst { name -> names.any { it.equals(name, ignoreCase = true) } }
+
+        val nameColumn = column("functionname", "function")
+        val protocolColumn = column("protocol")
+        val deviceColumn = column("device")
+        val subdeviceColumn = column("subdevice")
+        val functionColumn = header.indexOfLast { it.equals("function", ignoreCase = true) }
+        if (listOf(nameColumn, protocolColumn, deviceColumn, functionColumn).any { it < 0 }) {
             return emptyMap()
         }
 
-        val header = lines[0].split(",").map { it.trim() }
+        val results = LinkedHashMap<String, String>()
+        var unsupported: String? = null
+        for (line in lines) {
+            val row = splitRow(line)
+            if (row.size != header.size) continue
+            val name = row[nameColumn]
+            if (functionQuery != null && !name.equals(functionQuery, ignoreCase = true)) continue
 
-        val funcIndex = header.indexOfFirst {
-            it.equals("functionname", ignoreCase = true) ||
-                it.equals("function", ignoreCase = true)
-        }
-        val protocolIndex = header.indexOfFirst { it.equals("protocol", ignoreCase = true) }
-        val deviceIndex = header.indexOfFirst { it.equals("device", ignoreCase = true) }
-        val subdeviceIndex = header.indexOfFirst { it.equals("subdevice", ignoreCase = true) }
-        val functionCodeIndex = header.indexOfLast { it.equals("function", ignoreCase = true) }
-
-        if (funcIndex == -1 ||
-            protocolIndex == -1 ||
-            deviceIndex == -1 ||
-            functionCodeIndex == -1
-        ) {
-            return emptyMap()
-        }
-
-        val results = mutableMapOf<String, String>()
-
-        for (i in 1 until lines.size) {
-            val line = lines[i]
-            if (line.isBlank()) continue
-            val row = line.split(",").map { it.trim() }
-
-            if (row.size != header.size) {
+            val device = row[deviceColumn].toIntOrNull() ?: 0
+            val subdevice = row.getOrNull(subdeviceColumn)?.toIntOrNull() ?: -1
+            val function = row[functionColumn].toIntOrNull() ?: continue
+            val encoder = encoderFor(row[protocolColumn], subdevice)
+            if (encoder == null) {
+                unsupported = row[protocolColumn]
                 continue
             }
-
-            val funcName = row[funcIndex]
-            if (functionQuery != null && !funcName.equals(functionQuery, ignoreCase = true)) {
-                continue
-            }
-
-            val protocolName = row[protocolIndex]
-            val device = row[deviceIndex].toIntOrNull() ?: 0
-            val subdevice = row[subdeviceIndex].toIntOrNull() ?: 0
-            val function = row[functionCodeIndex].toIntOrNull() ?: 0
-
-            val (generator: Protocol, frequency: Int) = when {
-                protocolName.startsWith("48-NEC", ignoreCase = true) -> Pair(NEC48k(), 48000)
-                protocolName.equals("NECx2", ignoreCase = true) -> Pair(NECSamsung(), 38000)
-                protocolName.startsWith("NEC", ignoreCase = true) -> Pair(NECStandard(), 38000)
-                protocolName.equals("Samsung20", ignoreCase = true) -> Pair(Samsung20(), 38400)
-                protocolName.equals("Samsung36", ignoreCase = true) -> Pair(Samsung36(), 38000)
-                protocolName.startsWith("Samsung", ignoreCase = true) -> Pair(NECSamsung(), 38000)
-                protocolName.equals("Sony12", ignoreCase = true) -> Pair(SonySIRC(12), 40000)
-                protocolName.equals("Sony15", ignoreCase = true) -> Pair(SonySIRC(15), 40000)
-                protocolName.equals("Sony20", ignoreCase = true) -> Pair(SonySIRC(20), 40000)
-                protocolName.startsWith("Sony", ignoreCase = true) ||
-                    protocolName.startsWith("SIRC", ignoreCase = true) -> Pair(SonySIRC(12), 40000)
-                protocolName.startsWith("RC5", ignoreCase = true) ||
-                    protocolName.startsWith("RC-5", ignoreCase = true) -> Pair(RC5(), 36000)
-                protocolName.startsWith("RC6", ignoreCase = true) ||
-                    protocolName.startsWith("MCE", ignoreCase = true) -> Pair(RC6Mode0(), 36000)
-                protocolName.equals("Nokia32", ignoreCase = true) -> Pair(Nokia32(), 36000)
-                protocolName.startsWith("Panasonic", ignoreCase = true) ||
-                    protocolName.startsWith(
-                        "Kaseikyo",
-                        ignoreCase = true,
-                    ) -> Pair(Panasonic(), 36700)
-                protocolName.startsWith("JVC", ignoreCase = true) -> Pair(JVC(), 38000)
-                protocolName.startsWith("Denon", ignoreCase = true) -> Pair(Denon(), 38000)
-                protocolName.startsWith(
-                    "Mitsubishi",
-                    ignoreCase = true,
-                ) -> Pair(Mitsubishi(), 38000)
-                protocolName.startsWith("Pioneer", ignoreCase = true) -> Pair(NECStandard(), 40000)
-                protocolName.startsWith("Aiwa", ignoreCase = true) -> Pair(NECExtended(), 38000)
-                else -> throw UnsupportedProtocolException(
-                    "Protocol '$protocolName' is not supported",
-                )
-            }
-
-            val timings = generator.generate(device, subdevice, function)
-            val hex = encodeToProntoHex(frequency, timings)
-            results[funcName] = hex
+            results[name] = encodeToProntoHex(
+                encoder.frequency,
+                encoder.protocol.generate(device, subdevice, function),
+            )
+        }
+        if (results.isEmpty() && unsupported != null) {
+            throw UnsupportedProtocolException("Protocol '$unsupported' is not supported")
         }
         return results
     }
 
-    fun encodeToProntoHex(frequency: Int, timings: List<Int>): String {
-        val sb = StringBuilder()
-        sb.append("0000 ")
+    private fun splitRow(line: String): List<String> = line.split(',').map { it.trim() }
 
-        val freqCode = (1000000.0 / (frequency * 0.241246)).roundToInt()
-        sb.append(String.format("%04X ", freqCode))
-
-        val period = 1000000.0 / frequency
-        val burstPairs = mutableListOf<Pair<Int, Int>>()
-        for (i in 0 until timings.size - 1 step 2) {
-            val mark = (timings[i] / period).roundToInt()
-            val space = (timings[i + 1] / period).roundToInt()
-            burstPairs.add(Pair(mark, space))
+    /** In irdb a subdevice of -1 means that the protocol derives it from the device. */
+    private fun encoderFor(protocol: String, subdevice: Int): Encoder? {
+        val name = protocol.lowercase()
+        val hasSubdevice = subdevice >= 0
+        val nec = if (hasSubdevice) NECExtended() else NECStandard()
+        return when {
+            name.startsWith("48-nec") -> Encoder(48000, NEC48k())
+            name.startsWith("necx") || name.startsWith("samsung32") ->
+                Encoder(38000, if (hasSubdevice) NECSamsungExtended() else NECSamsung())
+            name.startsWith("nec") -> Encoder(38000, nec)
+            name == "samsung20" -> Encoder(Samsung20.FREQUENCY, Samsung20())
+            name == "samsung36" -> Encoder(Samsung36.FREQUENCY, Samsung36())
+            name.startsWith("samsung") -> Encoder(38000, NECSamsung())
+            name == "sony15" -> Encoder(SonySIRC.FREQUENCY, SonySIRC(15))
+            name == "sony20" -> Encoder(SonySIRC.FREQUENCY, SonySIRC(20))
+            name.startsWith("sony") || name.startsWith("sirc") ->
+                Encoder(SonySIRC.FREQUENCY, SonySIRC(12))
+            name.startsWith("rc5") || name.startsWith("rc-5") -> Encoder(RC5.FREQUENCY, RC5())
+            name.startsWith("rc6") || name.startsWith("mce") ->
+                Encoder(RC6Mode0.FREQUENCY, RC6Mode0())
+            name.startsWith("rca") -> Encoder(RCA.FREQUENCY, RCA())
+            name == "nokia32" -> Encoder(36000, Nokia32())
+            name.startsWith("panasonic") || name.startsWith("kaseikyo") ->
+                Encoder(Panasonic.FREQUENCY, Panasonic())
+            name.startsWith("jvc") -> Encoder(38000, JVC())
+            name.startsWith("denon") -> Encoder(38000, Denon())
+            name.startsWith("sharp") -> Encoder(38000, Sharp())
+            name.startsWith("mitsubishi") -> Encoder(Mitsubishi.FREQUENCY, Mitsubishi())
+            name.startsWith("pioneer") -> Encoder(40000, nec)
+            name.startsWith("aiwa") -> Encoder(38000, Aiwa())
+            else -> null
         }
-
-        var pairsCount = burstPairs.size
-        val lastIsMark = timings.size % 2 != 0
-        if (lastIsMark) {
-            pairsCount++
-        }
-
-        sb.append(String.format("%04X ", pairsCount))
-        sb.append("0000 ")
-
-        for (pair in burstPairs) {
-            sb.append(String.format("%04X %04X ", pair.first, pair.second))
-        }
-
-        if (lastIsMark) {
-            val mark = (timings.last() / period).roundToInt()
-            val space = 0x06C3
-            sb.append(String.format("%04X %04X ", mark, space))
-        }
-
-        return sb.toString().trim()
     }
+
+    /** [timings] are durations in microseconds, starting with a mark. */
+    fun encodeToProntoHex(frequency: Int, timings: List<Int>): String {
+        require(frequency > 0) { "Frequency must be positive" }
+        val period = 1_000_000.0 / frequency
+        val words = ArrayList<Int>(timings.size + 5)
+        words += 0
+        words += (period / IRPatternDecoder.PRONTO_CLOCK).roundToInt()
+        words += (timings.size + 1) / 2
+        words += 0
+        timings.mapTo(words) { (it / period).roundToInt() }
+        if (timings.size % 2 != 0) words += TRAILING_SPACE
+        return words.joinToString(" ") {
+            it.coerceIn(0, 0xFFFF).toString(16).uppercase().padStart(4, '0')
+        }
+    }
+
+    private const val TRAILING_SPACE = 0x06C3
 }

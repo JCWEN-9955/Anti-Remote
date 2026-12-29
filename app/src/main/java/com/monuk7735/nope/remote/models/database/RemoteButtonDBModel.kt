@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.monuk7735.nope.remote.infrared.IRController
 import com.monuk7735.nope.remote.infrared.patterns.IRPattern
+import com.monuk7735.nope.remote.ui.components.PlayPauseIcon
 import java.util.UUID
 import kotlinx.parcelize.Parcelize
 
@@ -205,6 +206,7 @@ data class RemoteButtonDBModel(
             "PREV CH", "PREVIOUS CHANNEL", "LAST" -> Icons.AutoMirrored.Outlined.ArrowBack
 
             // Media
+            "PLAY/PAUSE", "PLAY_PAUSE", "PLAYPAUSE", "PLAY PAUSE" -> PlayPauseIcon
             "PLAY" -> Icons.Outlined.PlayArrow
             "PAUSE" -> Icons.Outlined.Pause
             "STOP" -> Icons.Outlined.Stop

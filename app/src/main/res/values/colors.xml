@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="lightPrimary">#fdfcff</color>
-    <color name="splash_background">@color/lightPrimary</color>
-
-    <color name="darkPrimary">#1a1c1e</color>
+    <!-- The logo stands on black, and so does the default theme. A light one would flash. -->
+    <color name="splash_background">#000000</color>
 </resources>

@@ -1,424 +1,383 @@
 package com.monuk7735.nope.remote.integrated
 
-import com.monuk7735.nope.remote.infrared.PanasonicIrCode
-import com.monuk7735.nope.remote.infrared.PanasonicIrCodes
+import com.monuk7735.nope.remote.infrared.RemoteKey
+import com.monuk7735.nope.remote.integrated.ShortcutCategory.MEDIA
+import com.monuk7735.nope.remote.integrated.ShortcutCategory.MUSIC
+import com.monuk7735.nope.remote.integrated.ShortcutCategory.STREAM
+import com.monuk7735.nope.remote.integrated.ShortcutCategory.TW
 
-enum class ShortcutCategory(val id: String, val label: String) {
-    ALL("all", "全部"),
-    STREAM("stream", "影音串流"),
-    TW("tw", "台灣熱門"),
-    MEDIA("media", "媒體庫"),
-    MUSIC("music", "音樂"),
+enum class ShortcutCategory(val label: L) {
+    ALL(L("全部", "全部", "All")),
+    STREAM(L("影音串流", "影音流媒体", "Streaming")),
+    TW(L("台灣熱門", "台湾热门", "Taiwan")),
+    MEDIA(L("媒體庫", "媒体库", "Media")),
+    MUSIC(L("音樂", "音乐", "Music")),
+}
+
+/** How signing in on a TV works for an app. */
+enum class LoginHint(val text: L) {
+    CODE(
+        L(
+            "在登入頁輸入電視畫面上的代碼。",
+            "在登录页输入电视画面上的代码。",
+            "Enter the code shown on your TV on the sign-in page.",
+        ),
+    ),
+    ACCOUNT_OR_QR(
+        L(
+            "登入你的帳號，或用手機 App 掃描電視上的 QR Code。",
+            "登录你的账号，或用手机 App 扫描电视上的二维码。",
+            "Sign in to your account, or scan the QR code on your TV with the phone app.",
+        ),
+    ),
+    APPLE(
+        L(
+            "使用 Apple 帳號授權這台電視。",
+            "使用 Apple 账号授权这台电视。",
+            "Authorize this TV with your Apple Account.",
+        ),
+    ),
+    QUICK_CONNECT(
+        L(
+            "在你的伺服器啟用 Quick Connect，再輸入電視上的代碼。",
+            "在你的服务器启用 Quick Connect，再输入电视上的代码。",
+            "Turn on Quick Connect on your server, then enter the code shown on your TV.",
+        ),
+    ),
+    LOCAL(
+        L(
+            "不需要登入。你可以在這裡記下本機或 SMB 帳號。",
+            "无需登录。你可以在这里记下本机或 SMB 账号。",
+            "No sign-in needed. You can note a local or SMB account here.",
+        ),
+    ),
+    CLOSED(
+        L(
+            "KKTV 已結束營運並併入 LINE TV，可查看官方公告。",
+            "KKTV 已结束运营并并入 LINE TV，可查看官方公告。",
+            "KKTV has closed and moved to LINE TV. See the official notice.",
+        ),
+    ),
+    LIVE_TV(
+        L(
+            "切換到機上盒的有線電視直播頻道。",
+            "切换到机顶盒的有线电视直播频道。",
+            "Switches to the live cable channels of your box.",
+        ),
+    ),
+    CUSTOM(
+        L(
+            "在瀏覽器開啟登入頁，或記下帳號以便傳送到電視。",
+            "在浏览器打开登录页，或记下账号以便发送到电视。",
+            "Open the sign-in page, or note an account to send to your TV.",
+        ),
+    ),
 }
 
 data class AppPreset(
     val id: String,
     val label: String,
     val appLink: String,
-    val iconKey: String,
     val category: ShortcutCategory,
     val loginUrl: String,
-    val loginShortUrl: String,
-    val loginHint: String,
+    val loginHint: LoginHint,
 ) {
+    val iconKey: String get() = id
+
     fun toShortcut(): AppShortcut = AppShortcut(
         id = id,
         label = label,
         appLink = appLink,
-        isBuiltIn = id == "nuvio" || id == "youtube" || id == "spotify" || id == "livetv",
-        iconKey = iconKey,
+        isBuiltIn = id in BUILT_IN,
     )
+
+    private companion object {
+        val BUILT_IN = setOf("nuvio", "youtube", "spotify", "livetv")
+    }
 }
 
-data class AppLoginMeta(val loginUrl: String, val loginShortUrl: String, val loginHint: String)
+/** [url] is null when an app has no sign-in page that can be opened safely. */
+data class AppLoginMeta(val url: String?, val hint: L) {
+    val displayUrl: String get() = url.orEmpty().removePrefix("https://").removePrefix("www.")
+}
 
-data class ThemePresetOption(val name: String, val colors: ThemeColorSet)
+data class ThemePresetOption(val name: L, val colors: ThemeColorSet)
 
 object AppShortcutPresets {
+    private fun preset(
+        id: String,
+        label: String,
+        link: String,
+        category: ShortcutCategory,
+        loginUrl: String,
+        hint: LoginHint,
+    ) = AppPreset(id, label, link, category, loginUrl, hint)
+
     val ALL_PRESETS: List<AppPreset> = listOf(
-        // 影音串流 (9)
-        AppPreset(
-            id = "nuvio",
-            label = "Nuvio",
-            appLink = "nuvio://",
-            iconKey = "nuvio",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://nuvio.tv/link",
-            loginShortUrl = "nuvio.tv/link",
-            loginHint = "輸入 Nuvio 電視端配對碼或掃描 QR Code 同步帳號與附加元件",
+        // Stream
+        preset("nuvio", "Nuvio", "nuvio://", STREAM, "https://nuvio.tv/link", LoginHint.CODE),
+        preset(
+            "youtube",
+            "YouTube",
+            "https://www.youtube.com",
+            STREAM,
+            "https://www.youtube.com/activate",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "youtube",
-            label = "YouTube",
-            appLink = "https://www.youtube.com",
-            iconKey = "youtube",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.youtube.com/activate",
-            loginShortUrl = "youtube.com/activate",
-            loginHint = "輸入電視畫面顯示的 Google 配對碼登入",
+        preset(
+            "netflix",
+            "Netflix",
+            "netflix://",
+            STREAM,
+            "https://www.netflix.com/tv2",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "netflix",
-            label = "Netflix",
-            appLink = "netflix://",
-            iconKey = "netflix",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.netflix.com/tv2",
-            loginShortUrl = "netflix.com/tv2",
-            loginHint = "輸入電視顯示的 8 碼登入碼",
+        preset(
+            "disneyplus",
+            "Disney+",
+            "https://www.disneyplus.com",
+            STREAM,
+            "https://www.disneyplus.com/begin",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "disneyplus",
-            label = "Disney+",
-            appLink = "https://www.disneyplus.com",
-            iconKey = "disneyplus",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.disneyplus.com/begin",
-            loginShortUrl = "disneyplus.com/begin",
-            loginHint = "輸入電視顯示的 8 位數字碼",
+        preset(
+            "primevideo",
+            "Prime Video",
+            "https://app.primevideo.com",
+            STREAM,
+            "https://www.primevideo.com/mytv",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "primevideo",
-            label = "Prime Video",
-            appLink = "https://app.primevideo.com",
-            iconKey = "primevideo",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.primevideo.com/mytv",
-            loginShortUrl = "primevideo.com/mytv",
-            loginHint = "於 Amazon 帳戶註冊此電視裝置",
+        preset(
+            "appletv",
+            "Apple TV+",
+            "https://tv.apple.com",
+            STREAM,
+            "https://activate.apple.com",
+            LoginHint.APPLE,
         ),
-        AppPreset(
-            id = "appletv",
-            label = "Apple TV+",
-            appLink = "https://tv.apple.com",
-            iconKey = "appletv",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://activate.apple.com",
-            loginShortUrl = "activate.apple.com",
-            loginHint = "使用 Apple ID 授權電視裝置",
+        preset(
+            "max",
+            "Max",
+            "https://play.max.com",
+            STREAM,
+            "https://www.hbomax.com/auth/link",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "max",
-            label = "Max",
-            appLink = "https://play.max.com",
-            iconKey = "max",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.hbomax.com/auth/link",
-            loginShortUrl = "hbomax.com/auth/link",
-            loginHint = "輸入電視螢幕上的 6 碼代碼連結 HBO Max／Max 帳號",
+        preset(
+            "twitch",
+            "Twitch",
+            "twitch://home",
+            STREAM,
+            "https://www.twitch.tv/activate",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "twitch",
-            label = "Twitch",
-            appLink = "twitch://home",
-            iconKey = "twitch",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.twitch.tv/activate",
-            loginShortUrl = "twitch.tv/activate",
-            loginHint = "輸入 Twitch 電視配對碼",
+        preset(
+            "crunchyroll",
+            "Crunchyroll",
+            "https://www.crunchyroll.com",
+            STREAM,
+            "https://www.crunchyroll.com/activate",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "crunchyroll",
-            label = "Crunchyroll",
-            appLink = "https://www.crunchyroll.com",
-            iconKey = "crunchyroll",
-            category = ShortcutCategory.STREAM,
-            loginUrl = "https://www.crunchyroll.com/activate",
-            loginShortUrl = "crunchyroll.com/activate",
-            loginHint = "輸入 Crunchyroll 6 碼配對碼",
+        // Tw
+        preset(
+            "bilibili",
+            "Bilibili",
+            "bilibili://",
+            TW,
+            "https://passport.bilibili.com/login",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        // 台灣熱門 (8)
-        AppPreset(
-            id = "bilibili",
-            label = "Bilibili",
-            appLink = "bilibili://",
-            iconKey = "bilibili",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://passport.bilibili.com/login",
-            loginShortUrl = "passport.bilibili.com/login",
-            loginHint = "登入 Bilibili 帳號或使用手機 App 掃描電視 QR Code",
+        preset(
+            "bahamut",
+            "動畫瘋",
+            "https://ani.gamer.com.tw",
+            TW,
+            "https://user.gamer.com.tw/login.php",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        AppPreset(
-            id = "bahamut",
-            label = "動畫瘋",
-            appLink = "https://ani.gamer.com.tw",
-            iconKey = "bahamut",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://user.gamer.com.tw/login.php",
-            loginShortUrl = "user.gamer.com.tw/login.php",
-            loginHint = "登入巴哈姆特帳號，並以手機掃描電視 QR Code 同步動畫瘋",
+        preset(
+            "hamivideo",
+            "Hami Video",
+            "https://hamivideo.hinet.net",
+            TW,
+            "https://hamivideo.hinet.net/login.do",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        AppPreset(
-            id = "hamivideo",
-            label = "Hami Video",
-            appLink = "https://hamivideo.hinet.net",
-            iconKey = "hamivideo",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://hamivideo.hinet.net/login.do",
-            loginShortUrl = "hamivideo.hinet.net/login.do",
-            loginHint = "使用手機門號、中華寬頻 HN 或 MOD 帳號登入 Hami Video",
+        preset(
+            "linetv",
+            "LINE TV",
+            "https://www.linetv.tw",
+            TW,
+            "https://www.linetv.tw/login",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        AppPreset(
-            id = "linetv",
-            label = "LINE TV",
-            appLink = "https://www.linetv.tw",
-            iconKey = "linetv",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://www.linetv.tw/login",
-            loginShortUrl = "linetv.tw/login",
-            loginHint = "登入 LINE TV 帳號，或以手機 LINE TV App 掃描電視 QR Code",
+        preset(
+            "kktv",
+            "KKTV",
+            "https://www.kktv.me",
+            TW,
+            "https://www.kktv.me/sunset",
+            LoginHint.CLOSED,
         ),
-        AppPreset(
-            id = "kktv",
-            label = "KKTV",
-            appLink = "https://www.kktv.me",
-            iconKey = "kktv",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://www.kktv.me/sunset",
-            loginShortUrl = "kktv.me/sunset",
-            loginHint = "KKTV 已結束營運並整合至 LINE TV，可檢視官方轉移公告",
+        preset(
+            "friday",
+            "friDay 影音",
+            "https://video.friday.tw",
+            TW,
+            "https://video.friday.tw",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        AppPreset(
-            id = "friday",
-            label = "friDay 影音",
-            appLink = "https://video.friday.tw",
-            iconKey = "friday",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://video.friday.tw",
-            loginShortUrl = "video.friday.tw",
-            loginHint = "使用遠傳 friDay 影音會員登入，或以手機 App 取得 TV 驗證碼",
+        preset(
+            "iqiyi",
+            "愛奇藝",
+            "https://www.iq.com",
+            TW,
+            "https://www.iq.com",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        AppPreset(
-            id = "iqiyi",
-            label = "愛奇藝",
-            appLink = "https://www.iq.com",
-            iconKey = "iqiyi",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://www.iq.com",
-            loginShortUrl = "iq.com",
-            loginHint = "登入愛奇藝帳號，或以手機愛奇藝 App 掃描電視 QR Code",
+        preset(
+            "myvideo",
+            "MyVideo",
+            "https://www.myvideo.net.tw",
+            TW,
+            "https://www.myvideo.net.tw/login",
+            LoginHint.ACCOUNT_OR_QR,
         ),
-        AppPreset(
-            id = "myvideo",
-            label = "MyVideo",
-            appLink = "https://www.myvideo.net.tw",
-            iconKey = "myvideo",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://www.myvideo.net.tw/login",
-            loginShortUrl = "myvideo.net.tw/login",
-            loginHint = "登入 MyVideo 會員，或以手機 App 掃描電視 QR Code 綁定",
+        preset(
+            "livetv",
+            "第四台",
+            "keycode://KEYCODE_TV",
+            TW,
+            "https://www.homeplus.net.tw",
+            LoginHint.LIVE_TV,
         ),
-        AppPreset(
-            id = "livetv",
-            label = "第四台",
-            appLink = "keycode://KEYCODE_TV",
-            iconKey = "livetv",
-            category = ShortcutCategory.TW,
-            loginUrl = "https://www.homeplus.net.tw",
-            loginShortUrl = "homeplus.net.tw",
-            loginHint = "透過 Android TV KEYCODE_TV 切換至機上盒有線電視（第四台）直播頻道",
+        // Media
+        preset(
+            "stremio",
+            "Stremio",
+            "stremio://",
+            MEDIA,
+            "https://link.stremio.com",
+            LoginHint.CODE,
         ),
-        // 媒體庫 (5)
-        AppPreset(
-            id = "stremio",
-            label = "Stremio",
-            appLink = "stremio://",
-            iconKey = "stremio",
-            category = ShortcutCategory.MEDIA,
-            loginUrl = "https://link.stremio.com",
-            loginShortUrl = "link.stremio.com",
-            loginHint = "輸入 Stremio 電視連結代碼",
+        preset("plex", "Plex", "plex://", MEDIA, "https://plex.tv/link", LoginHint.CODE),
+        preset(
+            "jellyfin",
+            "Jellyfin",
+            "jellyfin://",
+            MEDIA,
+            "https://jellyfin.org/docs/general/server/quick-connect/",
+            LoginHint.QUICK_CONNECT,
         ),
-        AppPreset(
-            id = "plex",
-            label = "Plex",
-            appLink = "plex://",
-            iconKey = "plex",
-            category = ShortcutCategory.MEDIA,
-            loginUrl = "https://plex.tv/link",
-            loginShortUrl = "plex.tv/link",
-            loginHint = "輸入 Plex 4 碼連結代碼",
+        preset("kodi", "Kodi", "kodi://", MEDIA, "https://kodi.tv", LoginHint.LOCAL),
+        preset(
+            "smarttube",
+            "SmartTube",
+            "https://www.youtube.com",
+            MEDIA,
+            "https://www.youtube.com/activate",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "jellyfin",
-            label = "Jellyfin",
-            appLink = "jellyfin://",
-            iconKey = "jellyfin",
-            category = ShortcutCategory.MEDIA,
-            loginUrl = "https://jellyfin.org/docs/general/server/quick-connect/",
-            loginShortUrl = "jellyfin.org/.../quick-connect",
-            loginHint = "於自架伺服器啟用 Quick Connect 授權（點此看官方設定指南）",
+        // Music
+        preset(
+            "spotify",
+            "Spotify",
+            "spotify://",
+            MUSIC,
+            "https://www.spotify.com/pair",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "kodi",
-            label = "Kodi",
-            appLink = "kodi://",
-            iconKey = "kodi",
-            category = ShortcutCategory.MEDIA,
-            loginUrl = "https://kodi.tv",
-            loginShortUrl = "kodi.tv（本機媒體庫）",
-            loginHint = "免官方登入，可記錄本機／SMB 帳號備註",
+        preset(
+            "ytmusic",
+            "YouTube Music",
+            "https://music.youtube.com",
+            MUSIC,
+            "https://www.youtube.com/activate",
+            LoginHint.CODE,
         ),
-        AppPreset(
-            id = "smarttube",
-            label = "SmartTube",
-            appLink = "https://www.youtube.com",
-            iconKey = "smarttube",
-            category = ShortcutCategory.MEDIA,
-            loginUrl = "https://www.youtube.com/activate",
-            loginShortUrl = "youtube.com/activate",
-            loginHint = "使用 Google 裝置代碼配對 SmartTube",
+        preset(
+            "applemusic",
+            "Apple Music",
+            "https://music.apple.com",
+            MUSIC,
+            "https://activate.apple.com",
+            LoginHint.APPLE,
         ),
-        // 音樂 (4)
-        AppPreset(
-            id = "spotify",
-            label = "Spotify",
-            appLink = "spotify://",
-            iconKey = "spotify",
-            category = ShortcutCategory.MUSIC,
-            loginUrl = "https://www.spotify.com/pair",
-            loginShortUrl = "spotify.com/pair",
-            loginHint = "輸入電視畫面顯示的配對碼綁定 Spotify",
-        ),
-        AppPreset(
-            id = "ytmusic",
-            label = "YouTube Music",
-            appLink = "https://music.youtube.com",
-            iconKey = "ytmusic",
-            category = ShortcutCategory.MUSIC,
-            loginUrl = "https://www.youtube.com/activate",
-            loginShortUrl = "youtube.com/activate",
-            loginHint = "輸入 Google 裝置代碼登入 YouTube Music",
-        ),
-        AppPreset(
-            id = "applemusic",
-            label = "Apple Music",
-            appLink = "https://music.apple.com",
-            iconKey = "applemusic",
-            category = ShortcutCategory.MUSIC,
-            loginUrl = "https://activate.apple.com",
-            loginShortUrl = "activate.apple.com",
-            loginHint = "使用 Apple ID 授權電視端 Apple Music",
-        ),
-        AppPreset(
-            id = "kkbox",
-            label = "KKBOX",
-            appLink = "kkbox://",
-            iconKey = "kkbox",
-            category = ShortcutCategory.MUSIC,
-            loginUrl = "https://account.kkbox.com",
-            loginShortUrl = "account.kkbox.com",
-            loginHint = "登入 KKBOX 帳號（KK ID），或以手機 App 掃描電視 QR Code",
+        preset(
+            "kkbox",
+            "KKBOX",
+            "kkbox://",
+            MUSIC,
+            "https://account.kkbox.com",
+            LoginHint.ACCOUNT_OR_QR,
         ),
     )
 
+    private fun theme(
+        tw: String,
+        cn: String,
+        en: String,
+        background: String,
+        card: String,
+        text: String,
+        accent: String,
+    ) = ThemePresetOption(L(tw, cn, en), ThemeColorSet(background, card, text, accent))
+
     val DARK_THEME_PRESETS: List<ThemePresetOption> = listOf(
-        ThemePresetOption(
-            "AMOLED 純黑",
-            ThemeColorSet("#000000", "#161619", "#F2F4F7", "#8AB4F8"),
-        ),
-        ThemePresetOption(
-            "曜石炭",
-            ThemeColorSet("#0D0F12", "#1C2026", "#E5E9F0", "#9BCAFF"),
-        ),
-        ThemePresetOption(
-            "午夜藍",
-            ThemeColorSet("#070D19", "#132238", "#E8F1FF", "#60A5FA"),
-        ),
-        ThemePresetOption(
-            "墨松綠",
-            ThemeColorSet("#06120E", "#122822", "#E6F7F1", "#34D399"),
-        ),
-        ThemePresetOption(
-            "暮光紫",
-            ThemeColorSet("#0D0916", "#221933", "#F3ECFF", "#C084FC"),
-        ),
-        ThemePresetOption(
-            "暗緋紅",
-            ThemeColorSet("#12080A", "#261418", "#FFEBEF", "#FB7185"),
-        ),
+        ThemePresetOption(L("墨與象牙", "墨与象牙", "Ink and ivory"), ThemeColorSet.DEFAULT_DARK),
+        theme("AMOLED 純黑", "AMOLED 纯黑", "AMOLED black", "#000000", "#161619", "#F2F4F7", "#8AB4F8"),
+        theme("曜石炭", "曜石炭", "Obsidian", "#0D0F12", "#1C2026", "#E5E9F0", "#9BCAFF"),
+        theme("午夜藍", "午夜蓝", "Midnight blue", "#070D19", "#132238", "#E8F1FF", "#60A5FA"),
+        theme("墨松綠", "墨松绿", "Pine green", "#06120E", "#122822", "#E6F7F1", "#34D399"),
+        theme("暮光紫", "暮光紫", "Twilight purple", "#0D0916", "#221933", "#F3ECFF", "#C084FC"),
+        theme("暗緋紅", "暗绯红", "Dark crimson", "#12080A", "#261418", "#FFEBEF", "#FB7185"),
     )
 
     val LIGHT_THEME_PRESETS: List<ThemePresetOption> = listOf(
-        ThemePresetOption(
-            "純白經典",
-            ThemeColorSet("#FFFFFF", "#F1F3F6", "#111827", "#3B5998"),
-        ),
-        ThemePresetOption(
-            "霧銀灰",
-            ThemeColorSet("#F3F4F6", "#E5E7EB", "#181C22", "#4B5563"),
-        ),
-        ThemePresetOption(
-            "晴空藍",
-            ThemeColorSet("#DCE7FF", "#C9DAFF", "#0F1E3D", "#4B63A6"),
-        ),
-        ThemePresetOption(
-            "薰衣草",
-            ThemeColorSet("#DFDFEA", "#CFCFE0", "#1F1933", "#5D5D7A"),
-        ),
-        ThemePresetOption(
-            "櫻花粉",
-            ThemeColorSet("#EAD0E6", "#DFC0DA", "#331424", "#9E5A8B"),
-        ),
-        ThemePresetOption(
-            "薄荷白",
-            ThemeColorSet("#E8F8F0", "#D2EFE0", "#0D2920", "#1F7A5C"),
-        ),
+        ThemePresetOption(L("紙與墨", "纸与墨", "Paper and ink"), ThemeColorSet.DEFAULT_LIGHT),
+        theme("純白經典", "纯白经典", "Classic white", "#FFFFFF", "#F1F3F6", "#111827", "#3B5998"),
+        theme("霧銀灰", "雾银灰", "Silver mist", "#F3F4F6", "#E5E7EB", "#181C22", "#4B5563"),
+        theme("晴空藍", "晴空蓝", "Sky blue", "#DCE7FF", "#C9DAFF", "#0F1E3D", "#4B63A6"),
+        theme("薰衣草", "薰衣草", "Lavender", "#DFDFEA", "#CFCFE0", "#1F1933", "#5D5D7A"),
+        theme("櫻花粉", "樱花粉", "Cherry blossom", "#EAD0E6", "#DFC0DA", "#331424", "#9E5A8B"),
+        theme("薄荷白", "薄荷白", "Mint white", "#E8F8F0", "#D2EFE0", "#0D2920", "#1F7A5C"),
     )
 
-    val TV_IR_SHORTCUT_CATALOG: List<PanasonicIrCode> = listOf(
-        PanasonicIrCodes.HOME,
-        PanasonicIrCodes.TV_YOUTUBE,
-        PanasonicIrCodes.INPUT_TV_DIGITAL,
-        PanasonicIrCodes.APPS,
-        PanasonicIrCodes.HDMI1,
-        PanasonicIrCodes.HDMI2,
-        PanasonicIrCodes.HDMI3,
-        PanasonicIrCodes.HDMI4,
-        PanasonicIrCodes.TV_NETFLIX,
-        PanasonicIrCodes.GUIDE,
-        PanasonicIrCodes.VIERA_TOOLS,
-        PanasonicIrCodes.INFO,
-        PanasonicIrCodes.SLEEP,
-        PanasonicIrCodes.INPUT_AV,
-        PanasonicIrCodes.EXIT,
+    /** Keys offered as shortcuts for a TV that is controlled by infrared. */
+    val TV_IR_SHORTCUT_KEYS: List<RemoteKey> = listOf(
+        RemoteKey.HOME,
+        RemoteKey.TV_YOUTUBE,
+        RemoteKey.DIGITAL_TV,
+        RemoteKey.APPS,
+        RemoteKey.HDMI1,
+        RemoteKey.HDMI2,
+        RemoteKey.HDMI3,
+        RemoteKey.HDMI4,
+        RemoteKey.TV_NETFLIX,
+        RemoteKey.GUIDE,
+        RemoteKey.TOOLS,
+        RemoteKey.INFO,
+        RemoteKey.SLEEP,
+        RemoteKey.INPUT,
+        RemoteKey.EXIT,
     )
 
-    val TV_INPUT_SOURCE_OPTIONS: List<PanasonicIrCode> = listOf(
-        PanasonicIrCodes.HDMI1,
-        PanasonicIrCodes.HDMI2,
-        PanasonicIrCodes.HDMI3,
-        PanasonicIrCodes.HDMI4,
-        PanasonicIrCodes.INPUT_TV_DIGITAL,
-        PanasonicIrCodes.INPUT_AV,
-    )
+    val HDMI_INPUTS: List<RemoteKey> =
+        listOf(RemoteKey.HDMI1, RemoteKey.HDMI2, RemoteKey.HDMI3, RemoteKey.HDMI4)
 
-    fun findPresetById(id: String): AppPreset? = ALL_PRESETS.firstOrNull { it.id == id }
+    val TV_INPUT_SOURCES: List<RemoteKey> =
+        HDMI_INPUTS + listOf(RemoteKey.DIGITAL_TV, RemoteKey.INPUT)
 
-    fun findIrCodeById(codeId: String): PanasonicIrCode? =
-        PanasonicIrCodes.ALL_COMMON_CODES.firstOrNull { it.id == codeId }
+    private val presetsById = ALL_PRESETS.associateBy { it.id }
+
+    fun findPresetById(id: String): AppPreset? = presetsById[id]
 
     fun loginMetaFor(shortcut: AppShortcut): AppLoginMeta {
         val preset = findPresetById(shortcut.id)
-        if (preset != null) {
-            return AppLoginMeta(
-                loginUrl = preset.loginUrl,
-                loginShortUrl = preset.loginShortUrl,
-                loginHint = preset.loginHint,
-            )
-        }
-        val fallbackUrl = if (
-            shortcut.appLink.startsWith("http://", ignoreCase = true) ||
-            shortcut.appLink.startsWith("https://", ignoreCase = true)
-        ) {
-            shortcut.appLink
-        } else {
-            "https://www.google.com"
-        }
-        return AppLoginMeta(
-            loginUrl = fallbackUrl,
-            loginShortUrl = shortcut.appLink.ifBlank { "官方登入頁" },
-            loginHint = "於瀏覽器開啟「${shortcut.label}」登入頁或記錄帳號方便一鍵輸入至電視",
-        )
+        if (preset != null) return AppLoginMeta(preset.loginUrl, preset.loginHint.text)
+        val url = shortcut.appLink.takeIf { AppLinks.isLoginUrlSafe(it) }
+        return AppLoginMeta(url, LoginHint.CUSTOM.text)
     }
 }

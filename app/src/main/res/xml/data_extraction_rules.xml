@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- allowBackup does not cover transfers to a new phone on Android 12 and later. The pairing key
+     is bound to this device and must not leave it. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="androidtv_keystore.p12" />
+        <exclude domain="file" path="androidtv_keystore.pass" />
+        <exclude domain="file" path="repos" />
+        <exclude domain="sharedpref" path="androidtv_server_pins.xml" />
+    </device-transfer>
+</data-extraction-rules>

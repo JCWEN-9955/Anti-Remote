@@ -1,100 +1,54 @@
 package com.monuk7735.nope.remote.infrared
 
-import kotlin.collections.ArrayList
+/**
+ * Builds an IR frame as alternating mark and space durations in microseconds. Neighbouring symbols
+ * of the same kind are merged, which bi-phase protocols such as RC-5 rely on.
+ */
+class IrCommandBuilder {
+    private val buffer = ArrayList<Int>(INITIAL_CAPACITY)
+    private var lastWasMark = false
 
-class IrCommandBuilder(val frequency: Int) {
-    private val buffer = ArrayList<Int>()
-    private var lastMark: Boolean? = null
-
-    fun mark(interval: Int): IrCommandBuilder = appendSymbol(true, interval)
-
-    fun space(interval: Int): IrCommandBuilder = appendSymbol(false, interval)
-
-    fun pair(on: Int, off: Int): IrCommandBuilder = mark(on).space(off)
-
-    fun reversePair(off: Int, on: Int): IrCommandBuilder = space(off).mark(on)
-
-    fun delay(ms: Int): IrCommandBuilder = space(ms * frequency / 1000)
-
-    private fun appendSymbol(mark: Boolean, interval: Int): IrCommandBuilder {
-        if (lastMark == null || lastMark != mark) {
-            buffer.add(interval)
-            lastMark = mark
-        } else {
-            val lastIndex = buffer.size - 1
-            buffer[lastIndex] = buffer[lastIndex] + interval
+    /** Durations for a one and a zero bit, each as mark followed by space. */
+    class PulseCode(
+        private val oneMark: Int,
+        private val oneSpace: Int,
+        private val zeroMark: Int,
+        private val zeroSpace: Int,
+    ) {
+        fun write(builder: IrCommandBuilder, bit: Boolean) {
+            if (bit) builder.pair(oneMark, oneSpace) else builder.pair(zeroMark, zeroSpace)
         }
-        return this
     }
 
-    interface SequenceDefinition {
-        fun one(builder: IrCommandBuilder, index: Int)
-        fun zero(builder: IrCommandBuilder, index: Int)
+    fun mark(duration: Int): IrCommandBuilder = append(true, duration)
+
+    fun space(duration: Int): IrCommandBuilder = append(false, duration)
+
+    fun pair(mark: Int, space: Int): IrCommandBuilder = mark(mark).space(space)
+
+    /** Writes the lowest [length] bits of [data], least significant bit first. */
+    fun bitsLsb(code: PulseCode, length: Int, data: Int): IrCommandBuilder = apply {
+        for (index in 0 until length) code.write(this, (data shr index) and 1 == 1)
     }
 
-    fun sequence(definition: SequenceDefinition, length: Int, data: Int): IrCommandBuilder =
-        sequence(definition, length, data.toLong())
-
-    fun sequence(definition: SequenceDefinition, length: Int, data: Long): IrCommandBuilder =
-        sequenceMSB(definition, length, data)
-
-    private fun sequenceMSB(
-        definition: SequenceDefinition,
-        length: Int,
-        data: Long,
-    ): IrCommandBuilder {
-        var d = data
-        val topBit = 1L shl 63
-        return this
+    /** Writes the lowest [length] bits of [data], most significant bit first. */
+    fun bitsMsb(code: PulseCode, length: Int, data: Int): IrCommandBuilder = apply {
+        for (index in length - 1 downTo 0) code.write(this, (data shr index) and 1 == 1)
     }
 
-    fun sequence(
-        definition: SequenceDefinition,
-        topBit: Long,
-        length: Int,
-        data: Long,
-    ): IrCommandBuilder {
-        var d = data
-        for (i in 0 until length) {
-            if ((d and topBit) != 0L) {
-                definition.one(this, i)
-            } else {
-                definition.zero(this, i)
-            }
-            d = d shl 1
+    private fun append(isMark: Boolean, duration: Int): IrCommandBuilder = apply {
+        when {
+            // A frame always starts with a mark.
+            buffer.isEmpty() && !isMark -> return@apply
+            buffer.isNotEmpty() && lastWasMark == isMark -> buffer[buffer.lastIndex] += duration
+            else -> buffer.add(duration)
         }
-        return this
-    }
-
-    fun sequenceLSB(definition: SequenceDefinition, length: Int, data: Int): IrCommandBuilder {
-        var d = data
-        for (i in 0 until length) {
-            if ((d and 1) != 0) {
-                definition.one(this, i)
-            } else {
-                definition.zero(this, i)
-            }
-            d = d shr 1
-        }
-        return this
-    }
-
-    companion object {
-        fun simpleSequence(
-            oneMark: Int,
-            oneSpace: Int,
-            zeroMark: Int,
-            zeroSpace: Int,
-        ): SequenceDefinition = object : SequenceDefinition {
-            override fun one(builder: IrCommandBuilder, index: Int) {
-                builder.pair(oneMark, oneSpace)
-            }
-
-            override fun zero(builder: IrCommandBuilder, index: Int) {
-                builder.pair(zeroMark, zeroSpace)
-            }
-        }
+        lastWasMark = isMark
     }
 
     fun build(): List<Int> = buffer
+
+    private companion object {
+        const val INITIAL_CAPACITY = 128
+    }
 }

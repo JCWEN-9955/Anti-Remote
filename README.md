@@ -81,7 +81,7 @@
 ### 步驟 1：安裝 APK 與 6 碼配對
 1. 前往 **[GitHub Releases](https://github.com/JCWEN-9955/Anti-Remote/releases/latest)** 下載並安裝最新版的 Anti-Remote APK（支援 Android 6.0+）。
 2. 開啟 App 後點擊右上角 **設定（齒輪）→ 連線與裝置 → 連線 IP、巨集與進階設定**。
-3. 輸入電視盒子或 Android / Google TV 的區域網路 IP（確認手機與電視在同一個 Wi-Fi），點擊連線並輸入電視畫面顯示的 **6 碼十六進位配對碼**（埠號 `6467`）。
+3. 可點擊 **「掃描區網盒子 (mDNS)」** 自動搜尋，或手動輸入電視盒子／Android / Google TV 的區域網路 IP（確認手機與電視在同一個 Wi-Fi），點擊連線並輸入電視畫面顯示的 **6 碼十六進位配對碼**（埠號 `6467`）。
 
 > 若從舊測試版 `com.wen.integrated.remote` 升級到 `v1.0.0`（`com.antiremote.app`），會視為新 App，請重新完成一次 6 碼配對後再移除舊測試版。
 
@@ -105,12 +105,48 @@
 
 ---
 
-## 核心特色
+## 完整功能總覽
 
-- **雙模式單手佈局**：頂部滑動切換、中段動態置中圓形方向盤與對齊電源鍵的 `48dp` 返回鍵、底部固定三欄直條區（`CH ＋/－`｜`首頁／選單`｜`電視音量 ＋/－`）。
-- **Android TV Remote v2 IME 修復**：修正 `remote_ime_batch_edit` 覆蓋 `remote_ime_key_inject` 計數器問題（參考 `tronikos/androidtvremote2` PR #51），解決 Nuvio 等 App 無法接收遠端文字的問題。
-- **紅外線 IR 萬用遙控**：支援 Panasonic 48-bit Kaseikyo（含 HDMI 1–4 直達碼）與多品牌 IR 碼組及社群資料庫下載（無 IR 發射器的手機仍可完整使用 Wi-Fi 模式）。
-- **完整擴充選單**：右上角四宮格選單收錄播放控制（倒轉／播放暫停／快轉）、數字鍵盤、色鍵、HDMI 直達與紅外線試碼器。
+### 1. 雙模式整合遙控與單手操作
+- **頂部滑動雙模式切換**：支援在 **「電視盒子」／「電視」** 間滑動切換並附連結脈衝動畫。
+- **自動訊號源連動**：切至盒子可自動執行 **HDMI 1 直達碼** 或 **`AV → 下 → OK` 循環巨集**（可自訂下方向鍵次數與延遲毫秒）並喚醒盒子；切回電視支援 **6 種自訂動作**（電視主頁 Home、內建 YouTube、數位 TV、Apps、離開 Exit、輸入源 AV）。
+- **智慧電視自動介面**：選擇支援 Wi-Fi 的 Android / Google TV 電視品牌後，電視頁自動切換為與盒子一致的智慧遙控介面，並支援設定獨立的電視 Wi-Fi IP。
+- **單手操作版面**：中段動態置中圓形方向盤與對齊電源鍵的 `48dp` 返回鍵；左側**單格雙態靜音鍵**（自動切換靜音／開聲圖示）；底部固定三欄直條區（`CH ＋/－`｜`首頁／選單`｜`電視音量 ＋/－`）；內建觸覺震動回饋。
+- **手機側邊實體音量鍵連動**：預設以手機側邊音量鍵直接控制**電視紅外線音量**，可於設定內切換為控制**盒子 Wi-Fi 音量**。
+
+### 2. Wi-Fi（Android TV Remote v2）與紅外線雙傳輸控制
+- **Android TV Remote v2 連線**：支援 **mDNS 區網自動掃描**與手動輸入 IP（埠號 `6466`／`6467`）、6 碼十六進位 PIN 配對與手動重新配對。
+- **Wi-Fi／IR 即時切換備援**：點擊方向盤上方的控制膠囊（⇄）即可隨時在 Wi-Fi 與紅外線間切換；設定頁「連線與裝置」狀態卡會即時顯示兩台裝置的連線狀態與傳輸模式。
+- **雙裝置獨立電源控制**：右上角電源鍵依目前模式標示 **`盒`／`視`** 分開控制；**長按電源鍵**可開啟雙控選單（單獨開關盒子／單獨開關電視／同時開關兩者）。
+- **免紅外線裝置相容**：即使手機沒有內建紅外線發射器，仍可完整使用 Wi-Fi 智慧電視與盒子控制功能。
+
+### 3. 語音直搜、打字快搜與 IME 修復
+- **手機本機語音直搜**：點擊底部 **「語音輸入」** 直接啟動系統內建語音辨識（不需 `RECORD_AUDIO` 權限、不被 Google 助理劫持），辨識後依目前前景 App 自動路由至 **YouTube / Spotify / Nuvio** 搜尋結果或焦點輸入框。
+- **三鍵快搜對話框**：點擊底部 **「打字搜尋」** 支援中英文輸入與對話框內語音填入，並列 **`Nuvio 搜尋` / `搜 YouTube` / `Spotify 搜尋`** 三顆一鍵搜尋鍵，右側附 **`刪字 ⌫`**（`KEYCODE_DEL`，保持視窗開啟方便連續編輯）。
+- **遠端 IME 計數器修復**：修正 `remote_ime_batch_edit` 覆蓋 `remote_ime_key_inject` 計數器問題（參考 `tronikos/androidtvremote2` PR #51），解決 Nuvio 等 App 無法接收遠端輸入文字的問題。
+
+### 4. 品牌快捷列、第四台綁定與官方登入捷徑
+- **27 款常用 App 預設與自訂 URI**：涵蓋 4 大分類——**影音串流（9 款）**（Nuvio、YouTube、Netflix、Disney+、Prime Video、Apple TV+、Max、Twitch、Crunchyroll）、**台灣熱門（9 款）**（Bilibili、動畫瘋、Hami Video、LINE TV、KKTV、friDay 影音、愛奇藝、MyVideo、第四台）、**媒體庫（5 款）**（Stremio、Plex、Jellyfin、Kodi、SmartTube）、**音樂（4 款）**（Spotify、YouTube Music、Apple Music、KKBOX）；同時支援自訂 `appLink`、`keycode://`、`ir://` 與 `market://launch?id=`。
+- **電視紅外線快捷列自訂**：電視 IR 頁快捷列同樣支援自由增減與排序，內建 **15 種電視紅外線功能碼**（電視主頁、電視 YT、數位 TV、Apps、HDMI 1–4、Netflix、節目表、V.Tools、資訊、睡眠、AV、離開）。
+- **原地快捷編輯模式**：點擊 **`✎`** 進入晃動編輯模式，支援長按拖曳換位與右上角 **`✕`** 刪除。
+- **第四台快捷鍵長按設定**：長按「第四台」可測試並切換 `KEYCODE_TV`、`KEYCODE_GUIDE`、`KEYCODE_LAST_CHANNEL`、`KEYCODE_TV_INPUT`、`KEYCODE_HOME` 或 `ir://INPUT_TV_DIGITAL`；亦會自動偵測盒子目前前景 App 並支援**一鍵綁定**。
+- **官方登入頁捷徑與帳號備註**：長按任一 OTT App 快捷膠囊（非 `keycode://`）可開啟官方 `https://` 電視登入／配對網頁，並於本機記錄登入狀態與帳號備註（僅存本機，不會上傳）。
+
+### 5. 擴充控制、多品牌紅外線與社群碼庫
+- **擴充選單三大分頁（右上角四宮格）**：
+  - **數字／擴充鍵**：HDMI 1–4 直達、資訊／睡眠／V.Tools／節目表、電視 YT／Netflix／數位 TV／Apps、紅綠黃藍色鍵、`0–9` 數字鍵盤、AV／離開，以及盒子電源／喚醒／搜尋／倒轉／播放暫停／快轉。
+  - **IR 試碼器**：內建 Panasonic 48-bit Kaseikyo 常用與候選碼實測，並可即時調整 `AV → 下` 循環步數與巨集延遲毫秒。
+  - **紅外線備援**：整合原版 Nope Remote 的完整紅外線遙控管理、**自訂紅外線遙控版面與按鍵**、以及**自訂紅外線巨集**功能。
+- **電視輸入源快速選單**：一鍵叫出 HDMI 1–4、數位電視與 AV 訊號源選單。
+- **多品牌裝置預設**：內建 **8 種電視品牌預設**（Panasonic、Sony Bravia、Samsung、LG webOS、TCL／小米／海信、BenQ／奇美／聲寶、Sharp AQUOS、自訂）與 **8 種電視盒子預設**（Google TV／Chromecast、NVIDIA Shield TV、小米盒子、台灣常見 Android TV 機上盒、Apple TV IR、中華電信 MOD、自訂裝置等）。
+- **14 種紅外線協定引擎**：支援 NEC、NEC Extended、NEC 48k、NEC Samsung、Samsung20、Samsung36、Nokia32、Sony SIRC、RC5、RC6 Mode 0、Panasonic Kaseikyo-48、JVC、Denon、Mitsubishi。
+- **5 大社群紅外線碼庫下載**：支援線上下載 `probonopd/irdb`、`irext/database`、`ysard/mi_remote_database`、`Lucaslhm/Flipper-IRDB` 與 `flipperdevices/IRDB`。
+
+### 6. 外觀調色、螢幕更新率與多語系
+- **12 組內建配色預設**：深色 AMOLED **6 組**（AMOLED 純黑、曜石炭、午夜藍、墨松綠、暮光紫、暗緋紅）與淺色主題 **6 組**（純白經典、霧銀灰、晴空藍、薰衣草、櫻花粉、薄荷白）。
+- **4 槽位自由調色盤**：可分別自訂背景、圖卡、文字和圖標、強調色彩（支援取色盤與 Hex 色碼輸入），並自動計算高對比文字與 Edge-to-Edge 狀態列／導覽列反色。
+- **5 段更新頻率**：支援依裝置切換 `預設 / 60 / 90 / 120 / 144 Hz`。
+- **4 種介面語言**：支援 **繁體中文 / 简体中文 / English / 跟隨系統**，快捷鍵名稱與分類標籤即時同步切換。
 
 ---
 

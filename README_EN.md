@@ -81,7 +81,7 @@
 ### Step 1: Install the APK & Pair via 6-Digit PIN
 1. Download and install the latest Anti-Remote APK from **[GitHub Releases](https://github.com/JCWEN-9955/Anti-Remote/releases/latest)** (Android 6.0+).
 2. Open **Settings (gear icon) → Connection & Devices → IP, Macros & Advanced**.
-3. Enter the LAN IP of your TV Box or Android / Google TV (same Wi-Fi network) and enter the **6-digit hex PIN** displayed on your TV (port `6467`).
+3. Tap **Scan LAN Boxes (mDNS)** to auto-discover, or manually enter the LAN IP of your TV Box or Android / Google TV (same Wi-Fi network), then enter the **6-digit hex PIN** displayed on your TV (port `6467`).
 
 > Upgrading from an earlier `com.wen.integrated.remote` test build to `v1.0.0` (`com.antiremote.app`) installs as a fresh app; pair once on port `6467`, then remove the old test build.
 
@@ -105,12 +105,48 @@
 
 ---
 
-## Key Features
+## Complete Feature List
 
-- **Ergonomic Dual-Mode Layout**: Sliding mode switcher, dynamically centered circular D-Pad with a `48dp` Back button aligned to Power, and a bottom-anchored 3-column dock (`CH +/−` | `Home / Menu` | `TV Vol +/−`).
-- **Fixed Android TV Remote v2 IME Handling**: Prevents `remote_ime_batch_edit` from clobbering `remote_ime_key_inject` counters (inspired by `tronikos/androidtvremote2` PR #51), fixing text injection inside apps like Nuvio.
-- **Universal IR Control**: Includes Panasonic 48-bit Kaseikyo (with discrete HDMI 1–4 codes), multi-brand IR presets, and community IRDB downloads. Wi-Fi mode works on phones without an IR blaster.
-- **Extended Controls Sheet**: Top-right 4-square menu houses media playback controls, numpad, color keys, HDMI direct codes, and an IR code tester.
+### 1. Dual-Mode Unified Remote & One-Handed Ergonomics
+- **Sliding dual-mode switcher**: Smoothly toggle between **TV Box** and **TV** at the top with a link-pulse animation.
+- **Automatic HDMI / input switching**: Switching to Box can automatically trigger a discrete **HDMI 1** IR code or an **`AV → Down → OK` macro** (configurable step count and delay in ms) plus Box wakeup; returning to TV supports **6 configurable actions** (Home, built-in YouTube, Digital TV, Apps, Exit, AV Input).
+- **Automatic Smart TV layout**: Selecting a Wi-Fi-capable Android / Google TV brand switches the TV tab to the full smart remote UI with support for a separate TV Wi-Fi IP.
+- **One-handed layout**: Dynamically centered circular D-Pad with a `48dp` Back button aligned to Power, a **single-cell dual-state Mute button** (switches icon between muted and unmuted), a bottom-anchored 3-column dock (`CH +/−` | `Home / Menu` | `TV Vol +/−`), and haptic feedback.
+- **Phone hardware volume key routing**: Physical side volume keys control **TV IR volume** by default and can be switched to **Box Wi-Fi volume** in settings.
+
+### 2. Wi-Fi (Android TV Remote v2) & IR Dual Transport
+- **Android TV Remote v2**: Supports **mDNS LAN auto-discovery** and manual IP entry (ports `6466`/`6467`), 6-digit hex PIN pairing, and manual re-pairing.
+- **Instant Wi-Fi / IR toggle**: Tap the status badge (`⇄`) above the D-Pad to switch transports on the fly; the Settings **Connected Devices** card displays live status and active transport for both devices.
+- **Independent dual power control**: The top-right power button is tagged **BOX / TV** for separate control; **long-press** it to open the power menu (Box only, TV only, or both).
+- **Works without an IR blaster**: Phones without an infrared emitter can still use all Wi-Fi smart TV and TV box features.
+
+### 3. Voice Search, Quick Search & IME Fix
+- **Phone-local voice search**: Tapping **Voice** launches Android's system `RecognizerIntent` directly (no `RECORD_AUDIO` permission, no Google Assistant hijack) and routes speech results to **YouTube / Spotify / Nuvio** search or any focused IME text field.
+- **3-button quick search dialog**: Tapping **Search** supports text typing and in-dialog voice dictation, with side-by-side **`Nuvio Search`**, **`YouTube`**, and **`Spotify`** buttons plus a right-aligned **`Delete ⌫`** (`KEYCODE_DEL`) button that keeps the dialog open.
+- **Android TV v2 IME counter fix**: Prevents `remote_ime_batch_edit` from overwriting `remote_ime_key_inject` counters (referenced from `tronikos/androidtvremote2` PR #51), fixing text injection in apps like Nuvio.
+
+### 4. Brand Shortcuts, Live TV Binding & Login Links
+- **27 built-in app presets & custom URIs**: Organized across 4 categories — **Streaming (9)** (Nuvio, YouTube, Netflix, Disney+, Prime Video, Apple TV+, Max, Twitch, Crunchyroll), **Taiwan Popular (9)** (Bilibili, Bahamut Anime, Hami Video, LINE TV, KKTV, friDay Video, iQIYI, MyVideo, Cable TV), **Media Library (5)** (Stremio, Plex, Jellyfin, Kodi, SmartTube), and **Music (4)** (Spotify, YouTube Music, Apple Music, KKBOX) — plus custom `appLink`, `keycode://`, `ir://`, and `market://launch?id=` URIs.
+- **Customizable TV IR shortcut bar**: Add, remove, and reorder shortcuts on the TV IR tab using **15 selectable TV IR function codes** (Home, TV YouTube, Digital TV, Apps, HDMI 1–4, Netflix, Guide, V.Tools, Info, Sleep, AV, Exit).
+- **Inline shortcut edit mode**: Tap **`✎`** to enable jiggle mode with drag-to-reorder and **`✕`** deletion.
+- **Long-press Live / Cable TV binding**: Test and bind `KEYCODE_TV`, `KEYCODE_GUIDE`, `KEYCODE_LAST_CHANNEL`, `KEYCODE_TV_INPUT`, `KEYCODE_HOME`, or `ir://INPUT_TV_DIGITAL`, or **one-tap bind the currently detected foreground app** on your TV box.
+- **Official OTT login links & local notes**: Long-press any OTT app pill (non-`keycode://`) to launch its official `https://` TV pairing/login page and save local sign-in notes strictly on-device.
+
+### 5. Extended Controls, Multi-Brand IR & Community Databases
+- **3-tab Extended Controls Sheet (top-right 4-square menu)**:
+  - **Numpad / Extended Keys**: Discrete HDMI 1–4, Info / Sleep / V.Tools / Guide, TV YouTube / Netflix / Digital TV / Apps, Red / Green / Yellow / Blue keys, `0–9` numpad, AV / Exit, and Box Power / Wakeup / Search / Rewind / Play-Pause / Fast-Forward.
+  - **IR Tester**: Test Panasonic 48-bit Kaseikyo common and candidate codes live, and fine-tune `AV → Down` macro steps and delays in ms.
+  - **IR Backup**: Access full Nope Remote IR remote management, **custom IR remote layouts & buttons**, and **IR macros**.
+- **Quick TV input source picker**: One-tap dialog for HDMI 1–4, Digital TV, and AV inputs.
+- **Multi-brand device presets**: **8 TV brand presets** (Panasonic, Sony Bravia, Samsung, LG webOS, TCL / Xiaomi / Hisense, BenQ / Chimei / Sampo, Sharp AQUOS, Custom) and **8 TV box presets** (Google TV / Chromecast, NVIDIA Shield TV, Mi Box, Taiwan Android TV boxes, Apple TV IR, Chunghwa MOD, Custom, etc.).
+- **14 IR protocol encoders**: NEC, NEC Extended, NEC 48k, NEC Samsung, Samsung20, Samsung36, Nokia32, Sony SIRC, RC5, RC6 Mode 0, Panasonic Kaseikyo-48, JVC, Denon, and Mitsubishi.
+- **5 community IR databases**: In-app downloads for `probonopd/irdb`, `irext/database`, `ysard/mi_remote_database`, `Lucaslhm/Flipper-IRDB`, and `flipperdevices/IRDB`.
+
+### 6. Custom Colors, Refresh Rate & Multi-Language
+- **12 built-in color presets**: **6 Dark AMOLED** presets (AMOLED Black, Obsidian, Midnight Blue, Pine Green, Twilight Purple, Dark Crimson) and **6 Light** presets (Classic White, Silver Mist, Sky Blue, Lavender, Cherry Blossom, Mint White).
+- **4-slot custom color picker**: Independently customize Background, Card, Text & Icons, and Accent via color picker or Hex input, with automatic contrast text and Edge-to-Edge system bar tinting.
+- **5 refresh rate modes**: `Default / 60 / 90 / 120 / 144 Hz`.
+- **4 languages**: **繁體中文**, **简体中文**, **English**, and **System Default**, updating shortcut names and category labels live.
 
 ---
 

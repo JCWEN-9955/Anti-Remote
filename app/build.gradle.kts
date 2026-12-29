@@ -102,6 +102,12 @@ android {
     }
 }
 
+composeCompiler {
+    // Kotlin 2.3.0 compose-group-mapping's ASM parser cannot read Java 25 (major 69)
+    // multi-release entries bundled in bcprov-jdk18on:1.87.
+    includeComposeMappingFile.set(false)
+}
+
 dependencies {
     // Core AndroidX
     implementation("androidx.core:core-ktx:1.17.0")

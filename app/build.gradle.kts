@@ -13,11 +13,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.wen.integrated.remote"
+        applicationId = "com.antiremote.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 34
-        versionName = "2.7-wen-8"
+        versionCode = 100
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

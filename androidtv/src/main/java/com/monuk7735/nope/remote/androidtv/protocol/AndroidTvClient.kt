@@ -576,7 +576,7 @@ class AndroidTvClient(private val sslContextProvider: () -> SSLContext) {
     }
 
     /**
-     * Call from a background thread (e.g. AndroidTvVoiceStreamer onReady) so
+     * Call from a background thread so
      * RemoteVoiceBegin ack is serialized before PCM payloads.
      */
     fun sendVoiceBeginAck(sessionId: Int): Boolean {
@@ -591,7 +591,7 @@ class AndroidTvClient(private val sslContextProvider: () -> SSLContext) {
     }
 
     /**
-     * Call from a background thread (e.g. AndroidTvVoiceStreamer onChunk) to
+     * Call from a background thread to
      * preserve strict chunk order.
      */
     fun sendVoicePayload(sessionId: Int, samples: ByteArray, length: Int): Boolean {

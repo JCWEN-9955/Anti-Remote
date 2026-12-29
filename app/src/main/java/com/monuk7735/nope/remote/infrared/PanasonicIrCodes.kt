@@ -89,7 +89,7 @@ object PanasonicIrCodes {
     val GUIDE = PanasonicIrCode("guide", "節目表 (Guide)", DEFAULT_DEVICE, 9, 135)
     val VIERA_LINK = PanasonicIrCode("viera_link", "VIERA Link", DEFAULT_DEVICE, 9, 177)
 
-    // Candidate Home / Apps codes for TH-55MX950W field testing
+    // Candidate Home / Apps codes for Panasonic My Home Screen testing
     val HOME_CANDIDATE_1 = PanasonicIrCode("home_c1", "Home 候選 1", DEFAULT_DEVICE, 4, 240)
     val APPS_CANDIDATE = PanasonicIrCode("apps_c", "Apps 候選", DEFAULT_DEVICE, 4, 246)
     val HOME_CANDIDATE_2 = PanasonicIrCode("home_c2", "Home 候選 2", DEFAULT_DEVICE, 0, 128)

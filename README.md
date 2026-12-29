@@ -24,6 +24,9 @@
 
 ## 安裝與建置 / Build from Source
 
+### 直接下載 APK
+前往 **[GitHub Releases](https://github.com/JCWEN-9955/anti-remote/releases/latest)** 下載最新 APK 直接安裝（Android 6.0+）。
+
 ### 環境需求
 - Android SDK 36 / JDK 17
 - Minimum Android version: Android 6.0 (API 23)

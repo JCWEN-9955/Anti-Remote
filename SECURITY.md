@@ -5,7 +5,7 @@
 If you discover a security vulnerability in **Anti-Remote**, please do **NOT** create a public issue.
 
 Please report it privately via GitHub Security Advisories:
-Security -> Advisories -> [Report a vulnerability](https://github.com/JCWEN-9955/anti-remote/security/advisories/new)
+Security -> Advisories -> [Report a vulnerability](https://github.com/JCWEN-9955/Anti-Remote/security/advisories/new)
 
 Please include:
 - A clear description of the vulnerability and its potential impact.

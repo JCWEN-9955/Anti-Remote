@@ -16,7 +16,7 @@ android {
         applicationId = "com.antiremote.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 102
+        versionCode = 103
         versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

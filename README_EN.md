@@ -172,6 +172,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 - **Zero telemetry, ads, or cloud accounts**: Device IPs, shortcuts, and pairing certificates remain strictly on-device.
 - **Backup disabled (`android:allowBackup="false"`)**: Protects pairing private keys and saved labels from cloud or ADB backups.
+- **Per-install pairing keystore password**: `androidtv_keystore.p12` uses a unique 256-bit `SecureRandom` password stored in app-private storage (`0600`), with zero hardcoded passwords in source. See `SECURITY.md` for details on Android TV v2 LAN TLS (`trust-all`) and public IRDB decoding.
 - **Hardened download service**: `RepoDownloadService` is `android:exported="false"` with HTTPS enforcement and canonical path-traversal (Zip / Tar Slip) protection.
 - **Least privilege**: Unused `RECORD_AUDIO` permission removed; external login links require `https://`.
 

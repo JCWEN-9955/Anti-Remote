@@ -172,6 +172,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 - **無遙測、無廣告、無雲端帳號**：所有 IP、自訂快捷鍵與配對憑證僅儲存於本機裝置。
 - **停用系統備份（`android:allowBackup="false"`）**：防止 6467 配對私鑰與本機紀錄遭雲端或 ADB 備份匯出。
+- **配對憑證隨機密碼保護**：`androidtv_keystore.p12` 使用每安裝獨立產生的 256-bit `SecureRandom` 密碼（存於 app 私有目錄 `0600` 權限），原始碼無硬編碼密碼；Android TV v2 區網 TLS（`trust-all`）與公開紅外線碼庫解碼說明請見 `SECURITY.md`。
 - **下載服務安全防護**：`RepoDownloadService` 設為 `android:exported="false"`，並強制 `https://` 與目錄路徑穿越（Zip / Tar Slip）檢查。
 - **最小權限與外部連結驗證**：已移除未使用的 `RECORD_AUDIO` 權限；官方登入捷徑僅允許 `https://`。
 

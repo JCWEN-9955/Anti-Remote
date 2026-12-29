@@ -40,8 +40,8 @@ dependencies {
 
     // Android TV Remote Protocol Dependencies (exposed via api for consumers)
     api("com.google.protobuf:protobuf-java:3.25.5")
-    implementation("org.bouncycastle:bcprov-jdk15on:1.70")
-    implementation("org.bouncycastle:bcpkix-jdk15on:1.70")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

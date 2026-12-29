@@ -5,6 +5,7 @@ import com.google.protobuf.CodedOutputStream
 import com.monuk7735.nope.remote.androidtv.proto.remote.Remotemessage
 import com.monuk7735.nope.remote.androidtv.protocol.AndroidTvClient
 import com.monuk7735.nope.remote.androidtv.protocol.VarintFraming
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.net.InetAddress
@@ -13,6 +14,7 @@ import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.Certificate
 import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPublicKey
 import java.util.Date
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -28,6 +30,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.BasicConstraints
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.GeneralName
+import org.bouncycastle.asn1.x509.GeneralNames
+import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
@@ -369,5 +376,76 @@ class AndroidTvClientPairingTest {
         } finally {
             client.disconnect()
         }
+    }
+
+    @Test
+    fun testBouncyCastleX509v3ExtensionsAndPkcs12Roundtrip() {
+        val keyGen = KeyPairGenerator.getInstance("RSA")
+        keyGen.initialize(2048)
+        val keyPair = keyGen.generateKeyPair()
+
+        val now = System.currentTimeMillis()
+        val subject = X500Name("CN=Nope Remote")
+        val certBuilder = JcaX509v3CertificateBuilder(
+            subject,
+            BigInteger.valueOf(kotlin.math.abs(now)),
+            Date(now - 24 * 60 * 60 * 1000L),
+            Date(now + 25L * 365 * 24 * 60 * 60 * 1000L),
+            subject,
+            keyPair.public,
+        )
+        certBuilder.addExtension(
+            Extension.basicConstraints,
+            false,
+            BasicConstraints(false),
+        )
+        certBuilder.addExtension(
+            Extension.keyUsage,
+            true,
+            KeyUsage(
+                KeyUsage.digitalSignature or
+                    KeyUsage.keyEncipherment or
+                    KeyUsage.keyCertSign,
+            ),
+        )
+        certBuilder.addExtension(
+            Extension.subjectAlternativeName,
+            false,
+            GeneralNames(GeneralName(GeneralName.dNSName, "atvremote")),
+        )
+
+        val signer = JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private)
+        val cert = JcaX509CertificateConverter().getCertificate(certBuilder.build(signer))
+
+        val password = "roundtrip-test-password".toCharArray()
+        val ksOut = KeyStore.getInstance("PKCS12")
+        ksOut.load(null, password)
+        ksOut.setKeyEntry(
+            "atv_client_identity",
+            keyPair.private,
+            password,
+            arrayOf<Certificate>(cert),
+        )
+
+        val bos = ByteArrayOutputStream()
+        ksOut.store(bos, password)
+
+        val ksIn = KeyStore.getInstance("PKCS12")
+        ksIn.load(ByteArrayInputStream(bos.toByteArray()), password)
+        val reloadedCert = ksIn.getCertificate("atv_client_identity") as X509Certificate
+        val originalPub = keyPair.public as RSAPublicKey
+        val reloadedPub = reloadedCert.publicKey as RSAPublicKey
+
+        assertEquals(originalPub.modulus, reloadedPub.modulus)
+        assertEquals(originalPub.publicExponent, reloadedPub.publicExponent)
+        assertEquals(-1, reloadedCert.basicConstraints)
+        assertTrue(reloadedCert.keyUsage[0]) // digitalSignature
+        assertTrue(reloadedCert.keyUsage[2]) // keyEncipherment
+        assertTrue(reloadedCert.keyUsage[5]) // keyCertSign
+        assertTrue(
+            reloadedCert.subjectAlternativeNames?.any {
+                it.size >= 2 && it[0] == GeneralName.dNSName && it[1] == "atvremote"
+            } == true,
+        )
     }
 }

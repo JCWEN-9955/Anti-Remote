@@ -54,7 +54,7 @@ class IntegratedRemotePrefsTest {
         )
         assertEquals(4, defaults.tvShortcuts.size)
         assertEquals(TvBrandPreset.PANASONIC, defaults.tvBrand)
-        assertEquals(BoxBrandPreset.HCA_6010, defaults.boxBrand)
+        assertEquals(BoxBrandPreset.GOOGLE_TV, defaults.boxBrand)
         assertEquals(TransportMode.WIFI, defaults.boxTransport)
         assertEquals(TransportMode.IR, defaults.tvTransport)
         assertEquals(AppLanguage.ZH_TW, defaults.appLanguage)

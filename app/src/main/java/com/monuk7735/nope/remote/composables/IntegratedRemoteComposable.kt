@@ -304,6 +304,7 @@ fun IntegratedRemoteScreen(
     var showAddTvShortcutDialog by remember { mutableStateOf(false) }
     var showTvInputDialog by remember { mutableStateOf(false) }
     var showPowerDialog by remember { mutableStateOf(false) }
+    var showLiveTvConfigDialog by remember { mutableStateOf(false) }
     var activeAccountTarget by remember { mutableStateOf<ActiveAccountTarget?>(null) }
     var showConnectionErrorDialog by remember { mutableStateOf(false) }
     var autoPairSuppressedForHost by remember { mutableStateOf<String?>(null) }
@@ -560,6 +561,15 @@ fun IntegratedRemoteScreen(
             resolvedLang,
         )
         scope.launch {
+            if (shortcut.appLink == "ir://INPUT_TV_DIGITAL") {
+                sendIr(PanasonicIrCodes.INPUT_TV_DIGITAL)
+                Toast.makeText(
+                    context,
+                    "已切換至電視數位／第四台訊號（長按可更改）",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
             executeHdmi1Macro(wakeBox = true)
             delay(settings.macroLaunchDelayMs)
             if (shortcut.appLink.startsWith("keycode://")) {
@@ -574,12 +584,20 @@ fun IntegratedRemoteScreen(
                 if (currentClient.isConnected()) {
                     val key = when (shortcut.appLink) {
                         "keycode://KEYCODE_TV" -> Remotemessage.RemoteKeyCode.KEYCODE_TV
+                        "keycode://KEYCODE_GUIDE" -> Remotemessage.RemoteKeyCode.KEYCODE_GUIDE
+                        "keycode://KEYCODE_LAST_CHANNEL" ->
+                            Remotemessage.RemoteKeyCode.KEYCODE_LAST_CHANNEL
+                        "keycode://KEYCODE_TV_INPUT" ->
+                            Remotemessage.RemoteKeyCode.KEYCODE_TV_INPUT
+                        "keycode://KEYCODE_CHANNEL_UP" ->
+                            Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_UP
+                        "keycode://KEYCODE_HOME" -> Remotemessage.RemoteKeyCode.KEYCODE_HOME
                         else -> Remotemessage.RemoteKeyCode.KEYCODE_TV
                     }
                     currentClient.sendKey(key)
                     Toast.makeText(
                         context,
-                        "已切 HDMI1 並開啟 $displayLabel",
+                        "已送出 $displayLabel（長按可測試／更改指令）",
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
@@ -764,24 +782,36 @@ fun IntegratedRemoteScreen(
                 activeSmartClient.sendAppLink("nuvio://")
                 delay(1350L)
             }
-            // Open left sidebar without sending BACK (BACK can exit Nuvio)
-            repeat(3) {
+            // NuvioTV opens its sidebar on long-press BACK from any root route
+            activeSmartClient.sendKey(
+                Remotemessage.RemoteKeyCode.KEYCODE_BACK,
+                Remotemessage.RemoteDirection.START_LONG,
+            )
+            delay(750L)
+            activeSmartClient.sendKey(
+                Remotemessage.RemoteKeyCode.KEYCODE_BACK,
+                Remotemessage.RemoteDirection.END_LONG,
+            )
+            delay(350L)
+            // Fallback left sweep in case long-press BACK was intercepted
+            repeat(8) {
                 activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT)
-                delay(140L)
+                delay(65L)
             }
+            delay(220L)
             // Sidebar order: Home (0) -> Search (1)
             activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN)
-            delay(160L)
+            delay(200L)
             activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-            delay(550L)
+            delay(650L)
             // Focus lands on Voice button -> Right moves to TextField
             activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT)
-            delay(180L)
+            delay(220L)
             activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
 
             if (trimmed.isNotEmpty()) {
                 var waited = 0L
-                while (waited < 900L && activeSmartClient.activeImeLabel.value.isNullOrEmpty()) {
+                while (waited < 1000L && activeSmartClient.activeImeLabel.value.isNullOrEmpty()) {
                     delay(100L)
                     waited += 100L
                 }
@@ -1265,7 +1295,16 @@ fun IntegratedRemoteScreen(
                                         addContentDesc = strings.addBoxShortcut,
                                         onShortcutClick = { executeShortcutMacro(it) },
                                         onShortcutLongClick = { shortcut ->
-                                            if (shortcut.appLink.startsWith("keycode://")) {
+                                            if (shortcut.id == "livetv" ||
+                                                shortcut.iconKey == "livetv"
+                                            ) {
+                                                haptic(30L)
+                                                showLiveTvConfigDialog = true
+                                                return@BoxShortcutsRow
+                                            }
+                                            if (shortcut.appLink.startsWith("keycode://") ||
+                                                shortcut.appLink.startsWith("ir://")
+                                            ) {
                                                 return@BoxShortcutsRow
                                             }
                                             haptic(30L)
@@ -1512,11 +1551,15 @@ fun IntegratedRemoteScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (tvMuted) {
-                                            Icons.AutoMirrored.Outlined.VolumeOff
-                                        } else {
                                             Icons.AutoMirrored.Outlined.VolumeUp
+                                        } else {
+                                            Icons.AutoMirrored.Outlined.VolumeOff
                                         },
-                                        contentDescription = strings.mutedToast,
+                                        contentDescription = if (tvMuted) {
+                                            strings.unmutedToast
+                                        } else {
+                                            strings.mutedToast
+                                        },
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -2109,6 +2152,73 @@ fun IntegratedRemoteScreen(
                 }
             },
             onDismiss = { showPowerDialog = false },
+        )
+    }
+
+    if (showLiveTvConfigDialog) {
+        val liveTvShortcut = settings.shortcuts.firstOrNull {
+            it.id == "livetv" || it.iconKey == "livetv"
+        }
+        LiveTvShortcutConfigDialog(
+            currentAppLink = liveTvShortcut?.appLink ?: "keycode://KEYCODE_TV",
+            currentBoxApp = boxCurrentApp,
+            onTestAction = { appLink ->
+                haptic(30L)
+                when {
+                    appLink == "ir://INPUT_TV_DIGITAL" -> {
+                        sendIr(PanasonicIrCodes.INPUT_TV_DIGITAL)
+                        Toast.makeText(
+                            context,
+                            "已試按：電視數位台 (TV IR)",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    appLink.startsWith("keycode://") -> {
+                        val key = when (appLink) {
+                            "keycode://KEYCODE_TV" -> Remotemessage.RemoteKeyCode.KEYCODE_TV
+                            "keycode://KEYCODE_GUIDE" -> Remotemessage.RemoteKeyCode.KEYCODE_GUIDE
+                            "keycode://KEYCODE_LAST_CHANNEL" ->
+                                Remotemessage.RemoteKeyCode.KEYCODE_LAST_CHANNEL
+                            "keycode://KEYCODE_TV_INPUT" ->
+                                Remotemessage.RemoteKeyCode.KEYCODE_TV_INPUT
+                            "keycode://KEYCODE_CHANNEL_UP" ->
+                                Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_UP
+                            "keycode://KEYCODE_HOME" -> Remotemessage.RemoteKeyCode.KEYCODE_HOME
+                            else -> Remotemessage.RemoteKeyCode.KEYCODE_TV
+                        }
+                        sendBoxKey(key)
+                        Toast.makeText(
+                            context,
+                            "已試按：${appLink.removePrefix("keycode://")}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    else -> {
+                        if (currentClient.sendAppLink(appLink)) {
+                            Toast.makeText(context, "已試開：$appLink", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "盒子尚未連線", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onSaveAction = { appLink, label ->
+                val updated = settings.shortcuts.map { sc ->
+                    if (sc.id == "livetv" || sc.iconKey == "livetv") {
+                        sc.copy(appLink = appLink)
+                    } else {
+                        sc
+                    }
+                }
+                updateSettings(settings.copy(shortcuts = updated))
+                Toast.makeText(
+                    context,
+                    "已將「第四台」快捷鍵設為：$label",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                showLiveTvConfigDialog = false
+            },
+            onDismiss = { showLiveTvConfigDialog = false },
         )
     }
 

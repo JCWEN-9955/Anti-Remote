@@ -251,7 +251,7 @@ data class IntegratedRemoteSettings(
     val refreshRate: RefreshRateOption = RefreshRateOption.DEFAULT,
     val autoOpenIntegrated: Boolean = false,
     val tvBrand: TvBrandPreset = TvBrandPreset.PANASONIC,
-    val boxBrand: BoxBrandPreset = BoxBrandPreset.HCA_6010,
+    val boxBrand: BoxBrandPreset = BoxBrandPreset.GOOGLE_TV,
     val boxTransport: TransportMode = TransportMode.WIFI,
     val tvTransport: TransportMode = TransportMode.IR,
     val appLanguage: AppLanguage = AppLanguage.ZH_TW,
@@ -289,7 +289,7 @@ object IntegratedRemotePrefs {
     private const val KEY_MIGRATED_LIVETV_SHORTCUT = "migrated_livetv_shortcut_v1"
 
     const val DEFAULT_BOX_HOST = ""
-    const val DEFAULT_BOX_NAME = "中嘉 HCA-6010"
+    const val DEFAULT_BOX_NAME = "Google TV"
 
     val LIVETV_SHORTCUT = AppShortcut(
         id = "livetv",
@@ -425,9 +425,9 @@ object IntegratedRemotePrefs {
         val tvBrandName = sp.getString(KEY_TV_BRAND, TvBrandPreset.PANASONIC.name)
         val tvBrand = TvBrandPreset.entries.firstOrNull { it.name == tvBrandName }
             ?: TvBrandPreset.PANASONIC
-        val boxBrandName = sp.getString(KEY_BOX_BRAND, BoxBrandPreset.HCA_6010.name)
+        val boxBrandName = sp.getString(KEY_BOX_BRAND, BoxBrandPreset.GOOGLE_TV.name)
         val boxBrand = BoxBrandPreset.entries.firstOrNull { it.name == boxBrandName }
-            ?: BoxBrandPreset.HCA_6010
+            ?: BoxBrandPreset.GOOGLE_TV
         val defaultBoxTransport = if (boxBrand.supportsWifi) {
             TransportMode.WIFI
         } else {

@@ -1163,3 +1163,105 @@ internal fun IntegratedSettingsDialog(
         },
     )
 }
+
+@Composable
+internal fun LiveTvShortcutConfigDialog(
+    currentAppLink: String,
+    currentBoxApp: String?,
+    onTestAction: (String) -> Unit,
+    onSaveAction: (appLink: String, label: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val presets = listOf(
+        "keycode://KEYCODE_TV" to "Live TV (KEYCODE_TV)",
+        "keycode://KEYCODE_GUIDE" to "節目表 (KEYCODE_GUIDE)",
+        "keycode://KEYCODE_LAST_CHANNEL" to "回上台 (LAST_CHANNEL)",
+        "keycode://KEYCODE_TV_INPUT" to "電視訊號源 (TV_INPUT)",
+        "keycode://KEYCODE_HOME" to "盒子首頁 (KEYCODE_HOME)",
+        "ir://INPUT_TV_DIGITAL" to "電視數位台 (TV IR)",
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("第四台快捷鍵設定") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "目前綁定：$currentAppLink",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "目前盒子前景 App：${currentBoxApp ?: "尚未偵測"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "提示：先用實體遙控器開一次第四台，即可在此偵測套件並一鍵綁定。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!currentBoxApp.isNullOrBlank()) {
+                    val marketUri = "market://launch?id=$currentBoxApp"
+                    FilledTonalButton(
+                        onClick = {
+                            onTestAction(marketUri)
+                            onSaveAction(marketUri, currentBoxApp)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "一鍵綁定目前前景 App（$currentBoxApp）",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                presets.forEach { (link, label) ->
+                    val selected = currentAppLink == link
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (selected) "✓ $label" else label,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = { onTestAction(link) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("試按", style = MaterialTheme.typography.labelSmall) }
+                        FilledTonalButton(
+                            onClick = { onSaveAction(link, label) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("設為預設", style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("關閉") }
+        },
+    )
+}

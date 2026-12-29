@@ -132,6 +132,9 @@ import com.monuk7735.nope.remote.integrated.AppShortcutPresets
 import com.monuk7735.nope.remote.integrated.HdmiSwitchMode
 import com.monuk7735.nope.remote.integrated.IntegratedRemotePrefs
 import com.monuk7735.nope.remote.integrated.IntegratedRemoteSettings
+import com.monuk7735.nope.remote.integrated.NuvioRemoteActions
+import com.monuk7735.nope.remote.integrated.NuvioSearchMacro
+import com.monuk7735.nope.remote.integrated.NuvioSearchStatus
 import com.monuk7735.nope.remote.integrated.RemoteI18n
 import com.monuk7735.nope.remote.integrated.ResolvedLang
 import com.monuk7735.nope.remote.integrated.TransportMode
@@ -262,8 +265,13 @@ fun IntegratedRemoteScreen(
     var tvMuted by remember { mutableStateOf(false) }
     var badgePulseText by remember { mutableStateOf<String?>(null) }
     var badgePulseJob by remember { mutableStateOf<Job?>(null) }
+    var nuvioSearchJob by remember { mutableStateOf<Job?>(null) }
     var pendingVoiceText by remember { mutableStateOf<String?>(null) }
     var lastIrStatus by remember { mutableStateOf("尚未發射測試碼") }
+
+    DisposableEffect(Unit) {
+        onDispose { nuvioSearchJob?.cancel() }
+    }
 
     val activeSmartUi = controlMode == ControlMode.BOX || isTvSmartUi
     val activeSmartClient = if (controlMode == ControlMode.TV && isTvSmartUi) {
@@ -737,90 +745,101 @@ fun IntegratedRemoteScreen(
             return
         }
         val trimmed = query.trim()
-        val isNuvioFg = activeSmartClient.currentApp.value
-            ?.contains("nuvio", ignoreCase = true) == true
-        val imeActive = !activeSmartClient.activeImeLabel.value.isNullOrEmpty()
+        nuvioSearchJob?.cancel()
 
-        // Fast path: already inside Nuvio with an active input box
-        if (isNuvioFg && imeActive) {
+        val clientSnapshot = activeSmartClient
+        val actions = object : NuvioRemoteActions {
+            override fun isConnected(): Boolean = clientSnapshot.isConnected()
+            override fun currentApp(): String? = clientSnapshot.currentApp.value
+            override fun activeImeLabel(): String? = clientSnapshot.activeImeLabel.value
+            override fun sendKey(
+                keyCode: Remotemessage.RemoteKeyCode,
+                direction: Remotemessage.RemoteDirection,
+            ) {
+                clientSnapshot.sendKey(keyCode, direction)
+            }
+
+            override fun sendAppLink(appLink: String): Boolean = clientSnapshot.sendAppLink(appLink)
+
+            override fun sendTextAndEnter(
+                text: String,
+                delayMs: Long,
+                useEnterKey: Boolean,
+            ): Boolean = clientSnapshot.sendTextAndEnter(
+                text = text,
+                delayMs = delayMs,
+                useEnterKey = useEnterKey,
+            )
+        }
+
+        val isFastPath =
+            NuvioSearchMacro.isNuvioApp(actions.currentApp()) &&
+                !actions.activeImeLabel().isNullOrEmpty()
+        if (!isFastPath) {
+            showTextDialog = false
             if (trimmed.isNotEmpty()) {
-                activeSmartClient.sendTextAndEnter(
-                    text = trimmed,
-                    delayMs = 260L,
-                    useEnterKey = true,
-                )
-                Toast.makeText(context, "已於 Nuvio 搜尋：$trimmed", Toast.LENGTH_SHORT).show()
                 textToSend = ""
-                showTextDialog = false
-            } else {
-                Toast.makeText(
-                    context,
-                    "已在 Nuvio 搜尋輸入框，直接打字或語音即可搜尋",
-                    Toast.LENGTH_SHORT,
-                ).show()
             }
-            return
+            Toast.makeText(
+                context,
+                if (trimmed.isEmpty()) {
+                    "正在回首頁並開啟 Nuvio 搜尋..."
+                } else {
+                    "正在回首頁並於 Nuvio 搜尋：$trimmed"
+                },
+                Toast.LENGTH_SHORT,
+            ).show()
         }
 
-        // Macro path: open Nuvio -> left sidebar -> Search -> TextField -> optional IME submit
-        showTextDialog = false
-        if (trimmed.isNotEmpty()) {
-            textToSend = ""
-        }
-        Toast.makeText(
-            context,
-            if (trimmed.isEmpty()) {
-                "正在開啟 Nuvio 搜尋頁..."
-            } else {
-                "正在開啟 Nuvio 並搜尋：$trimmed"
-            },
-            Toast.LENGTH_SHORT,
-        ).show()
-
-        scope.launch {
-            if (!isNuvioFg) {
-                activeSmartClient.sendAppLink("nuvio://")
-                delay(1350L)
-            }
-            // NuvioTV opens its sidebar on long-press BACK from any root route
-            activeSmartClient.sendKey(
-                Remotemessage.RemoteKeyCode.KEYCODE_BACK,
-                Remotemessage.RemoteDirection.START_LONG,
+        nuvioSearchJob = scope.launch {
+            val result = NuvioSearchMacro.execute(
+                actions = actions,
+                query = trimmed,
+                onAttempt = { attempt, maxAttempts ->
+                    if (attempt > 1) {
+                        Toast.makeText(
+                            context,
+                            "未偵測到 Nuvio 搜尋框，正在重試（$attempt/$maxAttempts）...",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
             )
-            delay(750L)
-            activeSmartClient.sendKey(
-                Remotemessage.RemoteKeyCode.KEYCODE_BACK,
-                Remotemessage.RemoteDirection.END_LONG,
-            )
-            delay(350L)
-            // Fallback left sweep in case long-press BACK was intercepted
-            repeat(8) {
-                activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT)
-                delay(65L)
-            }
-            delay(220L)
-            // Sidebar order: Home (0) -> Search (1)
-            activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN)
-            delay(200L)
-            activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-            delay(650L)
-            // Focus lands on Voice button -> Right moves to TextField
-            activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT)
-            delay(220L)
-            activeSmartClient.sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-
-            if (trimmed.isNotEmpty()) {
-                var waited = 0L
-                while (waited < 1000L && activeSmartClient.activeImeLabel.value.isNullOrEmpty()) {
-                    delay(100L)
-                    waited += 100L
+            when (result.status) {
+                NuvioSearchStatus.NOT_CONNECTED -> {
+                    Toast.makeText(context, "裝置尚未 Wi-Fi 連線", Toast.LENGTH_SHORT).show()
                 }
-                delay(180L)
-                activeSmartClient.sendTextAndEnter(
-                    text = trimmed,
-                    delayMs = 280L,
-                    useEnterKey = true,
-                )
+                NuvioSearchStatus.SUBMITTED_FAST_PATH,
+                NuvioSearchStatus.SUBMITTED_AFTER_NAV,
+                -> {
+                    textToSend = ""
+                    showTextDialog = false
+                    Toast.makeText(context, "已於 Nuvio 搜尋：$trimmed", Toast.LENGTH_SHORT).show()
+                }
+                NuvioSearchStatus.FOCUSED_ALREADY -> {
+                    Toast.makeText(
+                        context,
+                        "已在 Nuvio 搜尋輸入框，直接打字或語音即可搜尋",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                NuvioSearchStatus.FOCUSED_AFTER_NAV -> {
+                    Toast.makeText(
+                        context,
+                        "已開啟 Nuvio 搜尋輸入框，直接打字或語音即可搜尋",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                NuvioSearchStatus.FOCUS_TIMEOUT -> {
+                    if (trimmed.isNotEmpty()) {
+                        textToSend = trimmed
+                    }
+                    Toast.makeText(
+                        context,
+                        "未偵測到 Nuvio 搜尋框焦點，已取消送出以免誤觸；請點開搜尋框後再試",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
             }
         }
     }

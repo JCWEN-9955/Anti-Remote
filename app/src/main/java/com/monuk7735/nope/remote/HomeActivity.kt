@@ -104,6 +104,7 @@ import com.monuk7735.nope.remote.composables.EmptyState
 import com.monuk7735.nope.remote.composables.MacroSequenceCard
 import com.monuk7735.nope.remote.composables.RemoteTile
 import com.monuk7735.nope.remote.composables.ReorderHomeSectionsDialog
+import com.monuk7735.nope.remote.integrated.IntegratedRemotePrefs
 import com.monuk7735.nope.remote.models.database.RemoteDataDBModel
 import com.monuk7735.nope.remote.models.database.SavedTvDeviceDBModel
 import com.monuk7735.nope.remote.ui.theme.NopeRemoteTheme
@@ -127,6 +128,10 @@ class HomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         viewModel = ViewModelProvider(this)[HomeActivityViewModel::class.java]
+
+        if (savedInstanceState == null && IntegratedRemotePrefs.load(this).autoOpenIntegrated) {
+            startActivity(Intent(this, IntegratedRemoteActivity::class.java))
+        }
 
         setContent {
             val themeSettings = rememberThemeSettings()
@@ -402,6 +407,22 @@ class HomeActivity : ComponentActivity() {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     WifiRemoteModeBanner()
                                 }
+                            }
+
+                            item(
+                                span = { GridItemSpan(maxLineSpan) },
+                                key = "integrated_remote_entry",
+                            ) {
+                                IntegratedRemoteEntryCard(
+                                    onClick = {
+                                        startActivity(
+                                            Intent(
+                                                context,
+                                                IntegratedRemoteActivity::class.java,
+                                            ),
+                                        )
+                                    },
+                                )
                             }
 
                             val enabledSections = homeSections.filter { it.isEnabled }
@@ -695,6 +716,66 @@ class HomeActivity : ComponentActivity() {
                     onDismiss = { showReorderSectionsDialog = false },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun IntegratedRemoteEntryCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+        shape = RoundedCornerShape(24.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tv,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column {
+                    Text(
+                        text = "電視＋盒子整合遙控",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = "電視（IR／Wi-Fi）＋ 電視盒子整合遙控",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
+            Text(
+                text = "進入",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

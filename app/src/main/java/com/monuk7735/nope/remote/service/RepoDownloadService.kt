@@ -41,11 +41,18 @@ class RepoDownloadService : Service() {
         if (intent != null) {
             when (intent.action) {
                 ACTION_START_DOWNLOAD -> {
-                    val url = intent.getStringExtra(EXTRA_URL)
-                    val name = intent.getStringExtra(EXTRA_NAME)
-                    val directory = intent.getStringExtra(EXTRA_DIRECTORY)
-                    if (url != null && name != null && directory != null) {
-                        startDownload(url, name, directory)
+                    val url = intent.getStringExtra(EXTRA_URL)?.trim()
+                    val name = intent.getStringExtra(EXTRA_NAME)?.trim()
+                    val directory = intent.getStringExtra(EXTRA_DIRECTORY)?.trim()
+                    if (
+                        !url.isNullOrEmpty() &&
+                        url.startsWith("https://", ignoreCase = true) &&
+                        !name.isNullOrEmpty() &&
+                        isSafeRepoDirectoryName(directory)
+                    ) {
+                        startDownload(url, name, directory!!)
+                    } else {
+                        RepoDownloadManager.log("Rejected invalid download request.")
                     }
                 }
                 ACTION_STOP_DOWNLOAD -> {
@@ -72,7 +79,21 @@ class RepoDownloadService : Service() {
         applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     }
 
+    private fun isSafeRepoDirectoryName(directory: String?): Boolean {
+        if (directory.isNullOrBlank()) return false
+        if (directory.contains("..") || directory.contains("/") || directory.contains("\\")) {
+            return false
+        }
+        val reposDir = File(filesDir, "repos").canonicalFile
+        val targetDir = File(reposDir, directory).canonicalFile
+        return targetDir.parentFile == reposDir
+    }
+
     private fun startDownload(url: String, name: String, directory: String) {
+        if (!url.startsWith("https://", ignoreCase = true) || !isSafeRepoDirectoryName(directory)) {
+            RepoDownloadManager.log("Blocked unsafe download target: $directory")
+            return
+        }
         if (activeThreads.containsKey(directory) && activeThreads[directory]?.isAlive == true) {
             RepoDownloadManager.log("Download already in progress for $directory")
             return

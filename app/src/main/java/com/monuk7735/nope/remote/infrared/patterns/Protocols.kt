@@ -298,12 +298,13 @@ class RC5 : Protocol {
 
 class Panasonic : Protocol {
     companion object {
-        const val FREQUENCY = 36700
+        const val FREQUENCY = 37000
         private const val HDR_MARK = 3456
         private const val HDR_SPACE = 1728
         private const val BIT_MARK = 432
         private const val ONE_SPACE = 1296
         private const val ZERO_SPACE = 432
+        private const val TRAIL_SPACE = 74736
 
         private val SEQUENCE_DEF = IrCommandBuilder.simpleSequence(
             BIT_MARK,
@@ -321,7 +322,6 @@ class Panasonic : Protocol {
 
         val oem1 = 0x02
         val oem2 = 0x20
-        val oemXor = (oem1 xor oem2) and 0x0F
         val devByte = dev and 0xFF
         val subByte = sub and 0xFF
         val funcByte = func and 0xFF
@@ -330,13 +330,12 @@ class Panasonic : Protocol {
         builder.pair(HDR_MARK, HDR_SPACE)
             .sequenceLSB(SEQUENCE_DEF, 8, oem1)
             .sequenceLSB(SEQUENCE_DEF, 8, oem2)
-            .sequenceLSB(SEQUENCE_DEF, 4, oemXor)
             .sequenceLSB(SEQUENCE_DEF, 8, devByte)
             .sequenceLSB(SEQUENCE_DEF, 8, subByte)
             .sequenceLSB(SEQUENCE_DEF, 8, funcByte)
             .sequenceLSB(SEQUENCE_DEF, 8, checksum)
             .mark(BIT_MARK)
-            .space(20000)
+            .space(TRAIL_SPACE)
 
         return builder.build()
     }

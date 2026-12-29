@@ -1,119 +1,57 @@
-<img src="fastlane/metadata/android/en-US/images/icon.png" width="160" alt="App icon" align="left" style="border: solid 1px #ddd;"/>
+<img src="fastlane/metadata/android/en-US/images/icon.png" width="140" alt="Anti-Remote icon" align="left" />
 
 <div>
-<h3 style="font-size: 2.2rem; letter-spacing: 1px;">Nope Remote</h3>
-<p style="font-size: 1.15rem; font-weight: 500;">
-    <strong>Universal Remote for Android (IR & Wi-Fi)</strong><br>
-    Nope Remote is an open-source Android application that turns your smartphone into a powerful universal remote control for Infrared (IR) devices and Android TV / Google TV. Built with modern Android technologies, it offers a sleek Material You interface, automated network discovery, and advanced features like Custom Macros to automate your home entertainment system.
+  <h1>Anti-Remote</h1>
+  <p>
+    <strong>整合型電視與電視盒子遙控器（Android TV Wi-Fi v2 &amp; IR Blaster）</strong><br>
+    A unified Material 3 / AMOLED Android remote control app combining Wi-Fi control (Android TV Remote Protocol v2) and built-in Infrared (IR) blaster support in a single clean interface.
   </p>
-
-<div align="center">
-
-[![GitHub License](https://img.shields.io/github/license/monuk7735/nope-remote)](LICENSE)
-  [![Issues](https://img.shields.io/github/issues/monuk7735/nope-remote.svg)](https://github.com/monuk7735/nope-remote/issues)
-  [![Pull Requests](https://img.shields.io/github/issues-pr/monuk7735/nope-remote.svg)](https://github.com/monuk7735/nope-remote/pulls)
-  [![Android Version](https://img.shields.io/badge/Android-6.0%2B-green.svg)](https://www.android.com)
-  
-  <a href="https://f-droid.org/packages/com.monuk7735.nope.remote/">
-    <img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" width="200">
-  </a>
-  <a href="https://apt.izzysoft.de/fdroid/index/apk/com.monuk7735.nope.remote">
-    <img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" width="200">
-  </a>
 </div>
 
-## Features
+<br clear="left"/>
 
-- **Android TV & Google TV Wi-Fi Remote** - Discover and control Android TV / Google TV devices over Wi-Fi with secure PIN pairing, navigation D-pad, media controls, app shortcuts, and text input.
-- **Saved Wi-Fi Remotes & VLAN Support** - Keep paired and manually added Android TVs saved on your home screen for instant access. Easily connect by IP address or hostname to control TVs across separate VLANs or subnets without relying on mDNS.
-- **Network Change Auto-Refresh** - Wi-Fi device discovery automatically refreshes upon network changes (connecting to Wi-Fi, switching networks, or roaming) and when returning to the app.
-- **Universal IR Compatibility** - Control TVs, Set-Top Boxes, ACs, and more using your phone's built-in IR blaster.
-- **Custom Remote Creation** - Build completely custom remotes from scratch tailored to your exact devices and layout preferences.
-- **Custom Button Support** - Add and configure custom keys and buttons on your remotes with custom labels, icons, frequencies, and IR patterns.
-- **Hardware Volume Keys Integration** - Conveniently control TV volume using your smartphone's physical volume buttons.
-- **Custom Macros** - Create "Macros" to chain multiple commands together. Turn on your TV, Set-Top Box, and Soundbar with a single tap!
-- **Offline Database** - Direct database downloads for seamless offline access without reliance on third-party CDNs.
-- **Enhanced Repository Support** - Expanded support for multiple community IR repositories and improved setup process.
-- **Expanded Protocol Support** - Added JVC, Denon, Mitsubishi, RC6, Nokia32, Samsung20/36, Pioneer, and Aiwa IR protocols for broader device compatibility.
-- **Unsupported Protocol Errors** - Clear, friendly in-page error shown when a device's protocol is not yet supported instead of silently failing.
-- **Performance** - Optimized internal architecture for smoother operation and better maintainability.
-- **Material You Design** - A beautiful, modern UI that adapts to your wallpaper's colors (on supported devices).
-- **Dark/Light Mode** - Fully supports system-wide dark and light themes.
-- **Database Support** - Stores your remotes and macros locally using Room Database.
-- **Haptic Feedback** - Get tactile confirmation for button presses with customizable vibration settings.
-- **Toggle Icons** - Tap "Show/Hide Icons" in the remote preview to switch between icon and text label views.
+## 重點特色 / Features
 
+- **雙模式整合遙控（TV Box + TV）**：滑動切換電視盒子與電視，支援連線狀態脈衝動畫與獨立電源控制（長按電源可單獨或同時開關）。
+- **Android TV / Google TV Wi-Fi 控制**：支援 6466 / 6467 TLS 6 碼配對、自動重連、方向鍵與頻道／音量控制；若電視本身為 Android / Google TV 並以 Wi-Fi 連線，電視頁自動切換為智慧遙控介面。
+- **語音直搜與 IME 文字輸入修復**：
+  - 修正 Android TV Remote v2 的 `remote_ime_batch_edit` 覆蓋 `remote_ime_key_inject` 計數器問題（參考上游 `tronikos/androidtvremote2` PR #51），解決 Nuvio 等 App 無法輸入的問題。
+  - 直接呼叫手機內建語音辨識（`RecognizerIntent`），依前景 App 自動路由至 **YouTube / Spotify / Nuvio** 搜尋結果或一般輸入框。
+  - 內建 `Nuvio 搜尋`、`搜 YouTube`、`Spotify 搜尋` 並排快搜按鈕與 `刪字 ⌫` 按鈕。
+- **紅外線 IR 萬用遙控**：支援 Panasonic 48-bit Kaseikyo（含 HDMI 1–4 直達碼）與多品牌紅外線碼組及社群 IR 資料庫下載。
+- **自訂品牌快捷列（27 款預設 + 原地編輯）**：支援長按帳號／官方登入頁、原地晃動編輯（拖曳排序／刪除／新增）、多語系標籤自動切換。
+- **AMOLED 外觀與多語系**：支援繁體中文、简体中文、English、跟隨系統、自訂深／淺色票與更新頻率（預設／60／90／120／144 Hz）。
 
-## Supported IR Repositories
+## 安裝與建置 / Build from Source
 
-Nope Remote supports downloading and importing codes from the following community databases:
+### 環境需求
+- Android SDK 36 / JDK 17
+- Minimum Android version: Android 6.0 (API 23)
+- 紅外線功能需搭配具備內建 IR 發射器的手機（Wi-Fi 控制不需 IR）
 
-- **[IRDB by Probonopd](https://github.com/probonopd/irdb)** - Massive community-driven database.
-- **[IRDB by IREXT](https://github.com/irext/database)** - Extensive commercial device database.
-- **[Mi Remote Database](https://github.com/ysard/mi_remote_database)** - Extracted database from Xiaomi's Mi Remote app.
-- **[Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB)** - A comprehensive database of infrared remote codes for Flipper Zero, converted for use.
-- **[Flipper Devices IRDB](https://github.com/flipperdevices/IRDB)** - The official Flipper Devices repository of infrared remote codes.
+### 建置指令
 
-## Tech Stack
+```bash
+git clone https://github.com/JCWEN-9955/anti-remote.git
+cd anti-remote
+./gradlew :app:assembleDebug
+```
 
-- **Language** - [Kotlin](https://kotlinlang.org/)
-- **UI Framework** - [Jetpack Compose](https://developer.android.com/jetpack/compose) (Material 3)
-- **Architecture** - MVVM (Model-View-ViewModel)
-- **Dependency Injection** - [Dagger Hilt](https://dagger.dev/hilt/)
-- **Local Database** - [Room](https://developer.android.com/training/data-storage/room)
-- **Networking** - [Retrofit](https://square.github.io/retrofit/) & NSD (Network Service Discovery)
-- **Asynchronous Processing** - Coroutines & Flow
+> 建議開啟後至 **設定 → 連線與裝置 → 連線 IP、巨集與進階設定** 填入你的 Android TV / 電視盒子區域網路 IP 並完成 6 碼配對。
 
-## Getting Started
+## 安全性與隱私 / Security & Privacy
 
-### Prerequisites
+- **無遙測、無廣告、無雲端帳號**：所有 IP、自訂快捷鍵、配對憑證皆僅存於本機。
+- **已關閉系統備份（`android:allowBackup="false"`）**：避免配對私鑰與本機紀錄遭雲端或 ADB 備份匯出。
+- **下載服務防護**：`RepoDownloadService` 已設為 `android:exported="false"`，並強制 HTTPS 與目錄路徑穿越（Path Traversal）檢查。
+- **最小權限原則**：移除未使用的 `RECORD_AUDIO` 權限，語音輸入委由系統語音辨識介面處理。
+- **HTTPS 登入頁檢查**：官方電視登入／配對連結僅允許 `https://`。
 
-- **For Android TV**: Connected to the local network as your Android TV / Google TV (supports automated mDNS discovery on the same Wi-Fi or manual IP connection across VLANs/subnets; no IR blaster required).
-- **For Infrared**: An Android device with a built-in **IR Blaster**.
-- Android SDK 36 installed.
-- Minimum Android version: 6.0 (API Level 23).
+詳情請見 [SECURITY.md](SECURITY.md)。
 
-## Installation
+## 授權與致謝 / License & Acknowledgments
 
-Download the latest APK from the [Releases](https://github.com/monuk7735/NopeRemote/releases) page.
-
-## Build from Source
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/monuk7735/NopeRemote.git
-   ```
-2. **Open in Android Studio:**
-   - Launch Android Studio.
-   - Select "Open" and navigate to the cloned directory.
-3. **Build and Run:**
-   - Let Gradle sync the dependencies.
-   - Connect your Android device or start an emulator (Note: Emulators do not support IR transmission).
-   - Click the **Run** button (green arrow).
-
-## Usage
-
-1. Launch **Nope Remote**.
-2. Tap the **"+"** button on the home screen to add a remote.
-3. Select your device type and brand.
-4. Test the buttons to find the working configuration and save.
-5. Go to the **Macros** tab to create sequences like "Watch Movie" (TV On + Soundbar On + Dim Lights).
-
-## Contributing
-
-Contributions are welcome! Please see our **[Contributing Guidelines](CONTRIBUTING.md)** to set up your environment with `mise`, run checks, and submit pull requests.
-
-## Security
-
-Please review our **[Security Policy](SECURITY.md)** for supported versions and instructions on how to report vulnerabilities responsibly.
-
-
-## License
-
-This project is licensed under the [GPLv3 License](LICENSE).
-
-## Acknowledgments
-
-- **irdb** - Contains/accesses irdb by Simon Peter and contributors, used under permission. For licensing details and for information on how to contribute to the database, see https://github.com/probonopd/irdb
-- **mildsunrise** - For IR protocol implementation insights.
-- **pyIRDecoder** - For protocol reference patterns.
+- 本專案採用 **[GNU GPL-3.0](LICENCE)** 授權。
+- 基於 **[monuk7735/nope-remote](https://github.com/monuk7735/nope-remote)** 改良製作，感謝原作者與所有貢獻者。
+- 紅外線碼庫感謝社群專案：[probonopd/irdb](https://github.com/probonopd/irdb)、[irext/database](https://github.com/irext/database)、[ysard/mi_remote_database](https://github.com/ysard/mi_remote_database)、[Lucaslhm/Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB)、[flipperdevices/IRDB](https://github.com/flipperdevices/IRDB)。
+- Android TV Remote v2 IME 計數器處理參考：[tronikos/androidtvremote2](https://github.com/tronikos/androidtvremote2)。

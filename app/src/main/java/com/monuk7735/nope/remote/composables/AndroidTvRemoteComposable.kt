@@ -680,26 +680,45 @@ private fun AndroidTvRemoteContent(
                                     }
                                 }
                                 else -> {
-                                    OutlinedButton(
-                                        onClick = { client.connect(host) },
-                                        contentPadding = PaddingValues(
-                                            horizontal = 12.dp,
-                                            vertical = 4.dp,
-                                        ),
-                                        shape = CircleShape,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.padding(end = 12.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Reconnect",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
+                                        OutlinedButton(
+                                            onClick = { startPairing() },
+                                            contentPadding = PaddingValues(
+                                                horizontal = 10.dp,
+                                                vertical = 4.dp,
+                                            ),
+                                            shape = CircleShape,
+                                        ) {
+                                            Text(
+                                                text = "配對",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { client.connect(host) },
+                                            contentPadding = PaddingValues(
+                                                horizontal = 12.dp,
+                                                vertical = 4.dp,
+                                            ),
+                                            shape = CircleShape,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Reconnect",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -999,6 +1018,12 @@ private fun AndroidTvRemoteContent(
                                         shape = RoundedCornerShape(24.dp),
                                     ) {
                                         Text("Go Back")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { startPairing() },
+                                        shape = RoundedCornerShape(24.dp),
+                                    ) {
+                                        Text("Pair TV / 配對電視")
                                     }
                                     Button(
                                         onClick = { client.connect(host) },

@@ -190,4 +190,119 @@ class AndroidTvProtocolTest {
         assertTrue(parsedResp.hasRemotePingResponse())
         assertEquals(42, parsedResp.remotePingResponse.val1)
     }
+
+    @Test
+    fun testVoiceMessagesSerialization() {
+        val beginBytes = AndroidTvClient.buildVoiceBeginAck(sessionId = 7)
+        val parsedBegin = Remotemessage.RemoteMessage.parseFrom(beginBytes)
+        assertTrue(parsedBegin.hasRemoteVoiceBegin())
+        assertEquals(7, parsedBegin.remoteVoiceBegin.sessionId)
+        assertEquals("", parsedBegin.remoteVoiceBegin.packageName)
+
+        val pcm = byteArrayOf(1, 2, 3, 4, 5, 6)
+        val payloadBytes = AndroidTvClient.buildVoicePayload(
+            sessionId = 7,
+            samples = pcm,
+            length = 4,
+        )
+        val parsedPayload = Remotemessage.RemoteMessage.parseFrom(payloadBytes)
+        assertTrue(parsedPayload.hasRemoteVoicePayload())
+        assertEquals(7, parsedPayload.remoteVoicePayload.sessionId)
+        assertArrayEquals(
+            byteArrayOf(1, 2, 3, 4),
+            parsedPayload.remoteVoicePayload.samples.toByteArray(),
+        )
+
+        val endBytes = AndroidTvClient.buildVoiceEnd(sessionId = 7)
+        val parsedEnd = Remotemessage.RemoteMessage.parseFrom(endBytes)
+        assertTrue(parsedEnd.hasRemoteVoiceEnd())
+        assertEquals(7, parsedEnd.remoteVoiceEnd.sessionId)
+    }
+
+    @Test
+    fun testSearchUriBuilders() {
+        assertEquals(
+            "https://www.youtube.com/tv#/search",
+            AndroidTvClient.buildYouTubeSearchUri("   "),
+        )
+        assertEquals(
+            "https://www.youtube.com/results?search_query=hello%20world",
+            AndroidTvClient.buildYouTubeSearchUri("hello world"),
+        )
+        assertEquals(
+            "https://www.youtube.com/results?search_query=%E5%91%A8%E6%9D%B0%E5%80%AB%20MV",
+            AndroidTvClient.buildYouTubeSearchUri("周杰倫 MV"),
+        )
+        assertEquals(
+            "spotify:search",
+            AndroidTvClient.buildSpotifySearchUri(""),
+        )
+        assertEquals(
+            "spotify:search:daft%20punk",
+            AndroidTvClient.buildSpotifySearchUri("daft punk"),
+        )
+    }
+
+    @Test
+    fun testImeCountersPreserveKeyInjectAndTrackFocus() {
+        val client = AndroidTvClient { error("unused") }
+
+        val keyInject = Remotemessage.RemoteMessage.newBuilder()
+            .setRemoteImeKeyInject(
+                Remotemessage.RemoteImeKeyInject.newBuilder()
+                    .setAppInfo(
+                        Remotemessage.RemoteAppInfo.newBuilder()
+                            .setCounter(5)
+                            .setAppPackage("com.nuvio.tv"),
+                    )
+                    .setTextFieldStatus(
+                        Remotemessage.RemoteTextFieldStatus.newBuilder()
+                            .setCounterField(68)
+                            .setLabel("Search"),
+                    ),
+            )
+            .build()
+        client.processImeMessageForTest(keyInject)
+        assertEquals("com.nuvio.tv", client.currentApp.value)
+        assertEquals("Search", client.activeImeLabel.value)
+        assertEquals(Pair(5, 68), client.currentImeCountersForTest())
+
+        val staleBatch = Remotemessage.RemoteMessage.newBuilder()
+            .setRemoteImeBatchEdit(
+                Remotemessage.RemoteImeBatchEdit.newBuilder()
+                    .setImeCounter(1)
+                    .setFieldCounter(3),
+            )
+            .build()
+        client.processImeMessageForTest(staleBatch)
+        assertEquals(Pair(5, 68), client.currentImeCountersForTest())
+
+        val showReq = Remotemessage.RemoteMessage.newBuilder()
+            .setRemoteImeShowRequest(
+                Remotemessage.RemoteImeShowRequest.newBuilder()
+                    .setRemoteTextFieldStatus(
+                        Remotemessage.RemoteTextFieldStatus.newBuilder()
+                            .setCounterField(71)
+                            .setLabel("Search"),
+                    ),
+            )
+            .build()
+        client.processImeMessageForTest(showReq)
+        assertEquals(Pair(5, 71), client.currentImeCountersForTest())
+        assertEquals("Search", client.activeImeLabel.value)
+
+        val clearReq = Remotemessage.RemoteMessage.newBuilder()
+            .setRemoteImeShowRequest(Remotemessage.RemoteImeShowRequest.getDefaultInstance())
+            .build()
+        client.processImeMessageForTest(clearReq)
+        assertEquals(null, client.activeImeLabel.value)
+    }
+
+    @Test
+    fun testConnectEmptyHostStaysDisconnected() {
+        val client = AndroidTvClient { error("should not initialize SSL for empty host") }
+        client.connect("   ")
+        assertEquals(AndroidTvClient.ConnectionState.Disconnected, client.connectionState.value)
+        client.close()
+    }
 }
